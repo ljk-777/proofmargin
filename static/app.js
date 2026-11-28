@@ -121,6 +121,7 @@ function showPage(number) {
 function select(next, excerpt) {
   node = next;
   source = excerpt ?? (node && bySource(node.sources[0]));
+  get('node-detail').textContent = node?.detail || '';
   get('excerpt').textContent = source ? source.text : '此节点没有证据';
   get('location').textContent = source ? sourceLocation(source) : '';
   showFormula(source);
@@ -142,6 +143,7 @@ function select(next, excerpt) {
     get('edge').querySelector('button').disabled = paper.nodes.length < 2;
   }
   for (const item of get('graph').children) item.setAttribute('aria-pressed', String(item.dataset.id === node?.id));
+  document.dispatchEvent(new Event('node-selected'));
 }
 function render(next, selection, excerpt) {
   paper = next;

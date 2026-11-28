@@ -14,6 +14,12 @@ Workspaces, memberships, research records and claim reviews use separate tables.
 
 The OpenAI-compatible adapter sends one explicitly chosen excerpt. Opt-in context may include up to three prior turns and, separately, a downsized full page image for a configured vision profile. Output parameters are validated. Keys and profiles stay in process memory. Two concurrent model requests and a bounded, session-local cache control repeated calls. Model citations are matched to sent IDs. This validates identifier membership rather than semantic support.
 
+## Drafts and library integration
+
+Model drafts use up to eight excerpts chosen by the reader. A validated draft stores quote text, the original document ID and anchor ID. Unknown anchors and quotations that do not match the exact text sent are rejected. Accepted graph nodes stay marked as AI candidates and cannot overwrite existing user modifications. Experiment and workspace drafts stay available alongside the underlying research records.
+
+The Zotero adapter uses the read-only local API for explicit search and attachment selection. File paths never reach the browser. GitHub links are user-entered and linked to an optional node. File links require a full commit SHA.
+
 ## Remaining work
 
-Expand parser quality with labeled, rights-checked examples. Add evidence-constrained graph and experiment suggestions with explicit acceptance, then model-aided cross-paper synthesis, Zotero import and code links. Validate migration, backups, browser interaction and real model profiles before a stable release.
+Expand parser quality with labeled, rights-checked examples, strengthen tables and assessment for experiments, and validate migration, backups, browser interaction and real model profiles before a stable release.

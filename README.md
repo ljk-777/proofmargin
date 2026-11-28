@@ -29,6 +29,8 @@ PYTHONPATH=tests python -c 'from pathlib import Path; from test_app import sampl
 3. Attach UTF-8 TeX or request available arXiv source in **LaTeX 源码**. Supported display equations retain file and line provenance. Arbitrary macros and includes are not expanded.
 4. Set up separate text, reasoning and vision models in **模型设置**. Supply an OpenAI-compatible API root, model, optional key and output limit. A local Ollama gateway may use `http://127.0.0.1:11434/v1`. Each request requires excerpt consent. Vision also requires permission to share the whole page image.
 5. Open **研究空间** to group papers, create notes and questions, and record comparisons with source excerpts. Experimental rows flag missing or differing settings. Export Markdown, JSON or CSV.
+6. Generate a graph, claim analysis or cross-paper synthesis draft from up to eight explicitly selected excerpts. Only proposals with matching source quotes are displayed. Import selected graph proposals when ready.
+7. Use **从 Zotero 导入** to search a running Zotero Desktop and import a selected local PDF. Enable the local API under Settings → Advanced. Use **代码实现** to link a GitHub repository or a permanent file URL to the paper or selected graph node.
 
 ## Deployment and data
 

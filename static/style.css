@@ -67,3 +67,9 @@ header #projects{margin-left:auto}
 #formula{background:#f0f3e8;overflow:auto;padding:.5rem}
 #location{font-size:.82rem;color:#476359}
 #tex-files pre{max-height:32rem;overflow:auto}
+.draft-options{display:grid;gap:.3rem;max-height:14rem;overflow:auto}
+.draft-options button{text-align:left}
+#draft-selected pre{max-height:12rem;overflow:auto}
+#draft-results>details{border-top:1px solid #d1dacd;padding-top:.5rem}
+#zotero-button{margin-bottom:.65rem}
+#code-links div{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;margin:.4rem 0}

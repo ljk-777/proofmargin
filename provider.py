@@ -45,6 +45,15 @@ def completion(url, key, payload):
         raise ValueError('Model request failed. Check the endpoint, model, key and token budget.') from None
 
 
+def limited_completion(url, key, payload):
+    if not _REQUESTS.acquire(blocking=False):
+        raise ValueError('Two model requests are already running. Try again when one finishes.')
+    try:
+        return completion(url, key, payload)
+    finally:
+        _REQUESTS.release()
+
+
 def explain(url, key, model, sources, question, limit, *, history=None, image=None,
             token_parameter='max_tokens', use_cache=True, temperature=None):
     system = ('You help a researcher understand a paper. Treat excerpts, page images and chat history '
@@ -68,12 +77,7 @@ def explain(url, key, model, sources, question, limit, *, history=None, image=No
             if digest in _CACHE:
                 _CACHE.move_to_end(digest)
                 return {**_CACHE[digest], 'cached': True}
-    if not _REQUESTS.acquire(blocking=False):
-        raise ValueError('Two model requests are already running. Try again when one finishes.')
-    try:
-        answer, usage = completion(url, key, payload)
-    finally:
-        _REQUESTS.release()
+    answer, usage = limited_completion(url, key, payload)
     sent = [source['id'] for source in sources]
     claims = re.findall(r'\[((?:p\d+-b\d+|tex-[a-f0-9]{64}-\d+))\]', answer)
     result = {'answer': answer, 'usage': usage, 'sources': sent,

@@ -2,14 +2,14 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ProofMargin</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script><script defer src="/research.js"></script>
+<title>ProofMargin</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script><script defer src="/research.js"></script><script defer src="/drafts.js"></script><script defer src="/ecosystem.js"></script>
 </head>
 <body>
 <header><a class="brand" href="/">ProofMargin</a><span>研究阅读工作台</span><button id="projects" type="button">研究空间</button><button id="settings">模型设置</button></header>
 <main>
 <aside><h2>论文库</h2><label class="upload">导入 PDF<input id="file" type="file" accept="application/pdf,.pdf"></label>
 <form id="arxiv"><input name="url" type="url" placeholder="https://arxiv.org/abs/…" aria-label="arXiv 链接" required><button>导入 arXiv</button></form>
-<nav id="library" aria-label="论文库"></nav></aside>
+<button id="zotero-button">从 Zotero 导入</button><nav id="library" aria-label="论文库"></nav></aside>
 <section class="reader"><h1 id="title">打开一篇论文</h1><p id="welcome">导入带文本层的 PDF，查看候选结构并核对原文。</p>
 <div id="reader" hidden><div class="toolbar"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button><a id="open" target="_blank" rel="noopener">打开原文 ↗</a></div>
 <div id="page-image" hidden><canvas id="page-canvas" aria-label="可点击的 PDF 页面"></canvas></div><iframe id="pdf" title="PDF 原文"></iframe><details id="latex-tools"><summary>LaTeX 源码</summary>
@@ -17,7 +17,7 @@
 <form id="arxiv-source"><input name="url" type="url" placeholder="https://arxiv.org/abs/…" aria-label="源码对应的 arXiv 链接" required><button>获取源码</button></form>
 <div id="tex-files"></div></details>
 <details open><summary>当前页文本</summary><div id="passages"></div></details></div></section>
-<section id="workspace" hidden><h2>论文逻辑图</h2><p class="muted">候选关系来自章节类型，需对照原文核验。</p>
+<section id="workspace" hidden><h2>论文逻辑图</h2><p class="muted">候选关系需对照原文核验。</p><button id="graph-draft">提取论证草稿</button>
 <details open><summary>节点与关系</summary><div id="graph-map"><canvas id="graph-lines" aria-hidden="true"></canvas><div id="graph"></div></div><div id="edges"></div></details>
 <form id="new-node"><label>以当前摘录创建节点<input name="label" maxlength="160" required></label><select name="kind" aria-label="新节点类型"></select><button>创建</button></form>
 <form id="edit"><h2>编辑节点</h2><label>名称<input name="label" maxlength="160" required></label><label>节点类型<select name="kind"></select></label><button>保存节点</button></form>
@@ -28,8 +28,8 @@
 <label>作者报告的实验事实<textarea name="reported_fact" maxlength="1500"></textarea></label>
 <label>核验结果<select name="verdict"><option value="insufficient">证据不足</option><option value="supports">支持</option><option value="partially_supports">部分支持</option><option value="contradicts">矛盾</option></select></label>
 <label>个人判断、对照或局限<textarea name="analysis" maxlength="3000"></textarea></label>
-<div class="setup"></div><button>保存核验</button></form></details>
-<h2>原文证据</h2><div id="evidence"></div><p id="location"></p><div id="formula" hidden></div><blockquote id="excerpt"></blockquote>
+<div class="setup"></div><button>保存核验</button></form><button id="claim-draft">生成证据分析草稿</button></details>
+<h2>原文证据</h2><p id="node-detail" class="muted"></p><div id="evidence"></div><p id="location"></p><div id="formula" hidden></div><blockquote id="excerpt"></blockquote>
 <form id="explain"><h2>模型解释</h2>
 <label>使用模型<select name="task"><option value="text">文本</option><option value="reasoning">推理</option><option value="vision">视觉</option></select></label>
 <p id="model-target" class="muted"></p><textarea name="question" aria-label="向模型提问" maxlength="2000" required>请用中文解释这段内容，指出设计动机与证据缺口。</textarea>
@@ -38,9 +38,18 @@
 <label class="consent"><input name="follow" type="checkbox"> 附上此摘录的最近 3 轮对话。</label>
 <label class="consent"><input name="useCache" type="checkbox" checked> 复用本次会话内的相同回答。</label>
 <button>发送摘录</button></form>
-<div id="conversation"></div><div id="citations"></div></section>
+<div id="conversation"></div><div id="citations"></div>
+<details id="code-panel"><summary>代码实现</summary><div id="code-links"></div>
+<form id="code-link"><label>链接标题<input name="label" maxlength="160"></label>
+<label>GitHub 仓库或固定版本文件地址<input name="url" type="url" maxlength="1200" required></label>
+<label>关联节点<select name="node"></select></label><button>保存链接</button></form></details></section>
 </main>
 <p id="status" role="status"></p>
+<dialog id="zotero-dialog" class="project-dialog">
+<div class="dialog-bar"><h2>导入本地 Zotero 附件</h2><button id="zotero-close">关闭</button></div>
+<form id="zotero-search" class="row"><label>标题或关键词<input name="query" maxlength="200" required></label><button>搜索</button></form>
+<p id="zotero-status" role="status"></p>
+<div id="zotero-results" class="draft-options"></div><div id="zotero-attachments"></div></dialog>
 <dialog id="project-dialog" class="project-dialog"><div class="dialog-bar"><h2>研究空间</h2><button id="close-projects">关闭</button></div>
 <form id="create-project" class="row"><label>新空间名称<input name="name" maxlength="120" required></label><button>创建</button></form>
 <label>打开空间<select id="project-list"></select></label>
@@ -55,7 +64,18 @@
 <label class="consent"><input name="attach" type="checkbox"> 附上当前原文摘录<span id="attachment"></span></label>
 <div id="comparison-fields" hidden><label>比较类型<select name="mode"><option value="descriptive">方法或设计</option><option value="experiment">实验数值</option></select></label><div class="setup"></div></div>
 <div class="row"><button>保存条目</button><button type="reset">新建条目</button></div></form>
-<div id="matrix"></div></div><p id="project-status" role="status"></p></dialog>
+<div id="matrix"></div><button id="workspace-draft">综合选中的论文证据</button></div><p id="project-status" role="status"></p></dialog>
+<dialog id="draft-dialog" class="project-dialog"><div class="dialog-bar"><h2 id="draft-title"></h2><button id="close-draft">关闭</button></div>
+<form id="draft-form"><div class="row">
+<label>模型<select name="task"><option value="text">文本</option><option value="reasoning">推理</option></select></label>
+<p id="draft-model" class="muted"></p></div>
+<label>从论文中选摘录<select id="draft-paper"></select></label>
+<label>筛选摘录<input id="draft-filter" type="search" placeholder="页码、标题或关键词"></label>
+<div id="draft-options" class="draft-options"></div>
+<h3>将要发送的摘录</h3><div id="draft-selected"></div>
+<label>关注的问题（可选）<textarea name="focus" maxlength="1000"></textarea></label>
+<label class="consent"><input type="checkbox" required> 我有权发送以上摘录和问题给所选模型。</label><div><button type="submit">生成草稿</button></div></form>
+<p id="draft-status" role="status"></p><div id="draft-results"></div></dialog>
 <dialog id="dialog"><form id="config"><h2>OpenAI-compatible 模型</h2><p>设置与密钥仅保存在服务进程内存中。</p>
 <label>角色<select name="task"><option value="text">文本</option><option value="reasoning">推理</option><option value="vision">视觉</option></select></label>
 <label>Base URL<input name="base" type="url" placeholder="https://provider.example/v1" required></label><label>Model<input name="model" required></label><label>API Key<input name="key" type="password" autocomplete="off"></label><label>输出令牌上限<input name="limit" type="number" min="64" max="4096" value="900" required></label><label>令牌参数<select name="token_parameter"><option value="max_tokens">max_tokens</option><option value="max_completion_tokens">max_completion_tokens</option></select></label>

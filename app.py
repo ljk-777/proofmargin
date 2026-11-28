@@ -18,6 +18,10 @@ from provider import TASKS, endpoint, explain
 from research import (schema, workspace_list, get_workspace, change_workspace, claim_matrix,
                       save_review, export_workspace)
 from latex_source import ARCHIVE_LIMIT, attach_source, tex_archive
+import suggestions
+from research import field
+from ecosystem import zotero_search, zotero_attachments, zotero_pdf, save_code_link
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.getenv('PROOFMARGIN_DATA', ROOT / 'data'))
@@ -32,6 +36,7 @@ def connect():
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('CREATE TABLE IF NOT EXISTS papers (id TEXT PRIMARY KEY, title TEXT, doc TEXT, pdf BLOB)')
         schema(db)
+        suggestions.schema(db)
         yield db
 
 
@@ -66,10 +71,14 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.send(403, {'error': 'Local access only.'})
         path = urlsplit(self.path).path
+        if path == '/favicon.ico':
+            return self.send(204, b'', 'image/x-icon')
         static = {'/': ('index.html', 'text/html; charset=utf-8'),
                   '/style.css': ('style.css', 'text/css'), '/app.js': ('app.js', 'text/javascript'),
                   '/pdf-viewer.mjs': ('pdf-viewer.mjs', 'text/javascript'),
-                  '/research.js': ('research.js', 'text/javascript')}
+                  '/research.js': ('research.js', 'text/javascript'),
+                  '/drafts.js': ('drafts.js', 'text/javascript'),
+                  '/ecosystem.js': ('ecosystem.js', 'text/javascript')}
         if path in static:
             name, mime = static[path]
             return self.send(200, (ROOT / 'static' / name).read_bytes(), mime)
@@ -88,6 +97,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, file.read_bytes(), mime)
             return self.send(404, {'error': 'PDF.js is not installed.'})
         with connect() as db:
+            if match := re.fullmatch(r'/api/drafts/(graph|claim|workspace)/([a-f0-9]{32,64})', path):
+                return self.send(200, suggestions.list_drafts(db, match[2], match[1]))
             if path == '/api/workspaces':
                 return self.send(200, workspace_list(db))
             if match := re.fullmatch(r'/api/workspaces/([a-f0-9]{32})(?:/export/(md|json|csv))?', path):
@@ -140,7 +151,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, KeyError, TypeError, OSError, sqlite3.IntegrityError) as exc:
             self.send(400, {'error': str(exc) if isinstance(exc, ValueError) else 'Invalid request.'})
 
-    def import_pdf(self, raw, title):
+    def import_pdf(self, raw, title, zotero=None):
         if not raw.startswith(b'%PDF-') or len(raw) > LIMIT:
             raise ValueError('Expected a PDF up to 25 MiB.')
         try:
@@ -152,6 +163,12 @@ class Handler(BaseHTTPRequestHandler):
         with connect() as db:
             db.execute('INSERT OR IGNORE INTO papers VALUES (?,?,?,?)',
                        (paper['id'], paper['title'], json.dumps(paper), raw))
+            if zotero:
+                existing = json.loads(db.execute('SELECT doc FROM papers WHERE id=?', (paper['id'],)).fetchone()[0])
+                links = existing.setdefault('zotero', [])
+                if zotero not in links:
+                    links.append(zotero)
+                    db.execute('UPDATE papers SET doc=? WHERE id=?', (json.dumps(existing), paper['id']))
         return {'id': paper['id']}
 
     def import_latex(self, paper_id, files, skip_unusable=False):
@@ -182,6 +199,31 @@ class Handler(BaseHTTPRequestHandler):
             with connect() as db:
                 db.execute('BEGIN IMMEDIATE')
                 return change_workspace(db, self.path, body)
+        if self.path == '/api/zotero-search':
+            return zotero_search(body.get('query', ''))
+        if self.path == '/api/zotero-attachments':
+            return zotero_attachments(body['item'])
+        if self.path == '/api/zotero-import':
+            if body.get('consent') is not True:
+                raise ValueError('Confirm that you want to import the chosen local Zotero PDF.')
+            raw, title, provenance = zotero_pdf(body['item'], body['attachment'], LIMIT)
+            return self.import_pdf(raw, quote(title), provenance)
+        if self.path == '/api/draft':
+            mode = body.get('mode')
+            task = body.get('task')
+            if mode not in suggestions.MODES or task not in ('text', 'reasoning'):
+                raise ValueError('Choose a supported draft mode and model role.')
+            profile = CONFIG.get(task)
+            if body.get('consent') is not True or not profile:
+                raise ValueError('Configure the model and confirm permission to send the chosen excerpts.')
+            with connect() as db:
+                target, excerpts = suggestions.select_evidence(db, mode, body)
+            draft = suggestions.generate(profile, mode, excerpts, field(body.get('focus', ''), 1000))
+            if mode == 'claim':
+                draft['claim'] = body['claim']
+            with connect() as db:
+                suggestions.save(db, target, draft)
+            return draft
         if self.path == '/api/config':
             task = body.get('task', 'text')
             if task not in TASKS:
@@ -227,6 +269,19 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('Paper not found.')
             paper = json.loads(row[0])
             nodes = {node['id']: node for node in paper['nodes']}
+            if self.path == '/api/code-link':
+                if body.get('remove'):
+                    paper['code_links'] = [item for item in paper.get('code_links', []) if item['id'] != body['id']]
+                else:
+                    save_code_link(paper, body)
+                db.execute('UPDATE papers SET doc=? WHERE id=?', (json.dumps(paper), paper['id']))
+                paper['claim_matrix'] = claim_matrix(db, paper)
+                return paper
+            if self.path == '/api/draft-accept':
+                suggestions.accept_graph(db, paper, body['draft'], body['selected'])
+                db.execute('UPDATE papers SET doc=? WHERE id=?', (json.dumps(paper), paper['id']))
+                paper['claim_matrix'] = claim_matrix(db, paper)
+                return paper
             if self.path == '/api/claim-review':
                 save_review(db, paper, body)
                 paper['claim_matrix'] = claim_matrix(db, paper)

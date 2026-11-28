@@ -199,6 +199,65 @@ class WorkspaceTest(unittest.TestCase):
         content = json.loads(received[0][2]['messages'][-1]['content'])
         self.assertEqual([s['id'] for s in content['excerpts']], ['p1-b1'])
 
+    def test_graph_drafts_require_exact_quotes_and_preserve_existing_edits(self):
+        ident = self.request('upload', sample_pdf())['id']
+        self.request('edit', {'paper': ident, 'node': 'p1-b1', 'label': 'My heading', 'kind': 'Overview'})
+        self.request('config', {'base': 'https://example.test/v1', 'key': '', 'model': 'test', 'limit': 300})
+        first = [{'source': 's1', 'quote': 'Does calibration reduce error?'}]
+        second = [{'source': 's2', 'quote': 'Apply a fixed calibration constant.'}]
+        proposed = {'nodes': [
+            {'id': 'q', 'label': 'Calibration', 'kind': 'Research Problem', 'detail': 'Research question', 'evidence': first},
+            {'id': 'method', 'label': 'Constant', 'kind': 'Mechanism', 'detail': 'Fixed correction', 'evidence': second},
+            {'id': 'bogus', 'label': 'False claim', 'kind': 'Claim', 'detail': 'Unknown',
+             'evidence': [{'source': 's2', 'quote': 'A fabricated finding.'}]},
+        ], 'edges': [{'from': 'method', 'to': 'q', 'relation': 'addresses', 'evidence': second}]}
+        body = {'mode': 'graph', 'task': 'text', 'paper': ident,
+                'refs': [{'paper': ident, 'source': 'p1-b1'}, {'paper': ident, 'source': 'p1-b2'}]}
+        with patch('suggestions.limited_completion', return_value=(json.dumps(proposed), None)) as model:
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request('draft', body)
+            error.exception.close()
+            model.assert_not_called()
+            draft = self.request('draft', {**body, 'consent': True})
+        self.assertEqual(draft['rejected'], 1)
+        self.assertEqual([node['id'] for node in draft['nodes']], ['q', 'method'])
+        self.assertFalse(any(node['origin'] == 'AI candidate' for node in self.request(f'papers/{ident}')['nodes']))
+        self.assertEqual(self.request(f'drafts/graph/{ident}')[0]['id'], draft['id'])
+        request = {'paper': ident, 'draft': draft['id']}
+        self.request('draft-accept', {**request, 'selected': ['q']})
+        updated = self.request('draft-accept', {**request, 'selected': ['method']})
+        self.assertEqual(updated['nodes'][0]['label'], 'My heading')
+        self.assertEqual(len([e for e in updated['edges'] if e['origin'] == 'AI candidate']), 1)
+        node = next(item for item in updated['nodes'] if item['label'] == 'Constant')
+        self.request('edit', {'paper': ident, 'node': node['id'], 'label': 'My method', 'kind': 'Mechanism'})
+        updated = self.request('draft-accept', {**request, 'selected': ['method']})
+        self.assertTrue(any(item['label'] == 'My method' for item in updated['nodes']))
+
+    def test_zotero_import_and_pinned_code_links(self):
+        pdf = sample_pdf()
+        ident = self.request('upload', pdf)['id']
+        self.request('edit', {'paper': ident, 'node': 'p1-b1', 'label': 'Edited problem', 'kind': 'Overview'})
+        provenance = {'item': 'TEST0001', 'attachment': 'TEST0002', 'title': 'Original Title'}
+        body = {'item': provenance['item'], 'attachment': provenance['attachment']}
+        with patch.object(app, 'zotero_pdf', return_value=(pdf, provenance['title'], provenance)) as zotero:
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.request('zotero-import', body)
+            error.exception.close()
+            zotero.assert_not_called()
+            imported = self.request('zotero-import', {**body, 'consent': True})
+        self.assertEqual(imported['id'], ident)
+        stored = self.request(f'papers/{ident}')
+        self.assertEqual(stored['nodes'][0]['label'], 'Edited problem')
+        self.assertEqual(stored['zotero'], [provenance])
+        body = {'paper': ident, 'node': 'p1-b1', 'label': 'Original implementation'}
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('code-link', {**body, 'url': 'https://github.com/team/project/blob/main/model.py#L17'})
+        error.exception.close()
+        permalink = f'https://github.com/team/project/blob/{"a" * 40}/model.py#L17'
+        document = self.request('code-link', {**body, 'url': permalink})
+        self.assertEqual(document['code_links'][0]['node'], 'p1-b1')
+        self.assertEqual(document['code_links'][0]['url'], permalink)
+
     def test_reject_cross_origin_style_write_and_non_pdf(self):
         with self.assertRaises(urllib.error.HTTPError) as error:
             self.request('upload', sample_pdf(), header=False)
