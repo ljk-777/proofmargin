@@ -1,9 +1,19 @@
 # Architecture
 
-A document ID is the SHA-256 of its original bytes. SQLite stores the PDF and its graph together. Import is idempotent and preserves edited nodes and relations. Node IDs reference the initial extracted block. Evidence IDs point to text, one-based page numbers and pdfminer bounding boxes in PDF points with a bottom-left origin. IDs are scoped to a document.
+A document ID is the SHA-256 of its original PDF bytes. SQLite stores the PDF and graph together. Duplicate imports preserve editable state. Evidence IDs are scoped to the document and resolve either to PDF user-space bounds and a physical page or to a versioned UTF-8 TeX file and line span. PDF.js transforms user-space coordinates to its viewport and returns the clicked excerpt to the workbench. Old records without canonical bounds are eligible for a conservative viewer fallback.
 
-The first parser classifies common headings. Candidate edges carry an unverified origin, and edits carry user provenance. Browser text buttons support reverse lookup from a page excerpt. Native PDF controls do not emit page events to the app. The app displays browser-native PDF pages and stores coordinates for a future viewer integration.
+## Extraction and review
 
-The server-side adapter accepts OpenAI-compatible chat completions. It makes requests only after explicit user consent, bounds context and output, disables redirects, and reports provider usage when available. Provider settings are ephemeral. AI analysis is displayed separately from extracted text. Citations in model prose require manual review.
+pdfminer.six provides text and layout. The graph starts with heuristic headings and conservative artifact candidates. Imported TeX is inspected as plain text and never compiled by the application. Supported display equations get source nodes and KaTeX renders their MathML. Candidate edges are visually dashed. Saving a relation with the same endpoints and type replaces the candidate with a user relation. Deleting a relation does not delete any underlying source.
 
-Next milestones are an exact-highlight PDF viewer and alternative parser evaluation, validated experiment and formula evidence, persistent research workspaces and comparable experiment dimensions, then Zotero and export integrations. Keep user edits and extraction revisions independent before introducing reprocessing.
+Claim reviews live independently of graph extraction. They point to an explicit source ID and store the researcher's reported-fact transcription, verdict, conditions and analysis. Candidate relations remain separately attributed. Changing a node type does not discard a saved claim review.
+
+Workspaces, memberships, research records and claim reviews use separate tables. A research comparison cell carries document and source keys. Experimental comparisons flag missing or different dataset, split, metric, unit or protocol. Matching reported conditions still require review. Existing memberships and notes survive repeated import and new paper additions.
+
+## Model request boundary
+
+The OpenAI-compatible adapter sends one explicitly chosen excerpt. Opt-in context may include up to three prior turns and, separately, a downsized full page image for a configured vision profile. Output parameters are validated. Keys and profiles stay in process memory. Two concurrent model requests and a bounded, session-local cache control repeated calls. Model citations are matched to sent IDs. This validates identifier membership rather than semantic support.
+
+## Remaining work
+
+Expand parser quality with labeled, rights-checked examples. Add evidence-constrained graph and experiment suggestions with explicit acceptance, then model-aided cross-paper synthesis, Zotero import and code links. Validate migration, backups, browser interaction and real model profiles before a stable release.

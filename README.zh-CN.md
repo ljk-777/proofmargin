@@ -1,26 +1,35 @@
 # ProofMargin
 
-理解论文如何论证、方法如何运作。ProofMargin v0.1 是本地单用户科研阅读工作台，支持 PDF 文件、受限的 arXiv PDF 下载、可编辑的候选关系、摘录定位以及自定义 OpenAI-compatible 模型。
+理解论文如何论证、方法如何运作。ProofMargin 是运行在本机的科研阅读工作台。当前开发版支持阅读和标注 PDF、编辑论文逻辑图、核验结论与证据、解析附加的 LaTeX 公式、配置自己的模型，以及在研究空间对照多篇论文。
 
-## 安装与运行
+[English](README.md) · [架构](docs/architecture.md) · [调研](docs/research.md) · [评测](docs/evaluation.md) · [贡献指南](CONTRIBUTING.md)
 
-需要 Python 3.11+ 和内置 PDF 阅读器的浏览器。使用 macOS 或 Linux 终端运行：
+## 安装和启动
+
+需要 Python 3.11+、Node.js 22.13+、npm 和近期版本的 Chrome。Node 依赖提供本地 PDF.js 与公式渲染资源，运行时不需要 npm 常驻进程。
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+npm ci --omit=optional
 python app.py
 ```
 
-打开 [本地工作台](http://127.0.0.1:8765)。可按 [英文说明](README.md) 生成两页原创示例 PDF。
+打开 [本地工作台](http://127.0.0.1:8765)。可用以下命令生成原创两页 PDF。
 
-导入 PDF 后，选择节点可查看摘录并跳转原文页。从「当前页文本」可以反查关联节点。编辑名称、类型和关系后，刷新页面可检查持久化。章节标题和关系来自启发式规则，关系需要人工核对。
+```sh
+PYTHONPATH=tests python -c 'from pathlib import Path; from test_app import sample_pdf; Path("sample.pdf").write_bytes(sample_pdf())'
+```
 
-从「模型设置」填写 Base URL、模型名、密钥和输出令牌上限。每次调用需确认有权发送选中的摘录及问题。密钥仅保存在服务进程内存中，重启后重新配置。模型解释显示服务返回的令牌用量（服务提供时）。
+1. 导入 PDF 或 arXiv PDF 链接。点击逻辑图节点可高亮原文。点击页面上的文本区域可反查摘录和节点。
+2. 打开「实验论证」。选中结论和实验摘录，保存核验结果、作者报告的数据、实验条件和个人判断。论文导入时生成的候选关系需要人工核验。
+3. 在「LaTeX 源码」附加同一论文的本地 UTF-8 `.tex` 文件，或输入对应 arXiv 链接读取源码。显式数学环境会生成带文件名与行号的公式节点。
+4. 从「模型设置」分别配置文本、推理或视觉模型。填写兼容接口的 Base URL、模型名、可选密钥和输出令牌上限。选中摘录，确认有权发送后提问。视觉模式需要额外同意发送完整页面图像。最近三轮对话只在主动勾选时随请求发送。
+5. 新建研究空间并加入相关论文。选中原文摘录后创建同名比较维度。实验数值比较会核对数据集、切分、指标、单位和实验协议。研究条目和矩阵保留来源，可下载 Markdown、JSON 或 CSV。
 
-进程监听本地回环地址。默认数据库位于 `data/library.sqlite3`。可通过 `PROOFMARGIN_DATA` 和 `PORT` 配置目录和端口，停机后可复制 SQLite 文件备份。
+## 数据与部署
 
-当前仅解析带文本层的 PDF。OCR、精确高亮、结构化公式和图表、证据矩阵、跨论文研究空间仍在路线图中。
+应用仅监听本机回环地址。默认数据库为 `data/library.sqlite3`，内含原始 PDF 和本地研究记录。可通过 `PROOFMARGIN_DATA` 和 `PORT` 更改目录和端口。停机后可复制 SQLite 文件备份。模型密钥和会话缓存存于内存，重启后需要重新配置。安装依赖、从 arXiv 下载以及向远程模型提问时需要联网。
 
-[架构](docs/architecture.md) · [上游调研](docs/research.md) · [评测](docs/evaluation.md) · [贡献指南](CONTRIBUTING.md)
+当前 PDF 解析依赖文本层和章节规则。PDF 公式与图表节点是候选检测，LaTeX 的自定义宏、OCR、数值表格重建和自动跨论文综合尚需完善。参阅 [评测记录](docs/evaluation.md) 了解已确认的失败方式。

@@ -2,36 +2,36 @@
 
 **Understand how a paper works, not just what it says.**
 
-[简体中文](README.zh-CN.md) · [Architecture](docs/architecture.md) · [Research](docs/research.md) · [Evaluation](docs/evaluation.md)
+ProofMargin is a local research reading workspace. It brings together a PDF reader with excerpt highlighting, a traceable argument graph, a claim-review matrix, LaTeX formula sources, user-configured models and evidence-linked cross-paper comparisons.
 
-ProofMargin is a local research reading workspace. Version 0.1 imports text-layer PDFs, proposes section-derived nodes and relations, and lets you edit the graph while keeping each excerpt tied to the original page. Use your own OpenAI-compatible endpoint to explain a selected excerpt.
+[简体中文](README.zh-CN.md) · [Architecture](docs/architecture.md) · [Research](docs/research.md) · [Evaluation](docs/evaluation.md)
 
 ## Run locally
 
-Requires Python 3.11+ and a browser with a built-in PDF viewer.
+Use Python 3.11+, Node.js 22.13+, npm and a current version of Chrome.
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+npm ci --omit=optional
 python app.py
 ```
 
-Open [the workspace](http://127.0.0.1:8765). The current interface is in Chinese. Create the original example PDF with:
+Open [the workspace](http://127.0.0.1:8765). The interface is currently in Chinese. Create an original example PDF with:
 
 ```sh
 PYTHONPATH=tests python -c 'from pathlib import Path; from test_app import sample_pdf; Path("sample.pdf").write_bytes(sample_pdf())'
 ```
 
-1. Import the sample PDF. Select **4 Conclusion** and check its excerpt on page 2.
-2. Edit the node label or add a relation. Reload to verify SQLite persistence.
-3. Open model settings, enter the API root, model name, optional key and output token limit. Ollama may use `http://127.0.0.1:11434/v1` with an empty key.
-4. Select an excerpt, confirm you have permission to share it, then send your question. The request contains the question and up to 6,000 characters from the selected excerpt.
+1. Import the sample. Select **4 Conclusion** to highlight its excerpt on page 2. Select highlighted experimental text in the page to return to its graph context.
+2. Open **实验论证** to record a claim verdict, cited evidence, experimental conditions and personal judgment. Candidate relations are marked for verification.
+3. Attach UTF-8 TeX or request available arXiv source in **LaTeX 源码**. Supported display equations retain file and line provenance. Arbitrary macros and includes are not expanded.
+4. Set up separate text, reasoning and vision models in **模型设置**. Supply an OpenAI-compatible API root, model, optional key and output limit. A local Ollama gateway may use `http://127.0.0.1:11434/v1`. Each request requires excerpt consent. Vision also requires permission to share the whole page image.
+5. Open **研究空间** to group papers, create notes and questions, and record comparisons with source excerpts. Experimental rows flag missing or differing settings. Export Markdown, JSON or CSV.
 
 ## Deployment and data
 
-Run as a single local user. The server binds to loopback. Set `PORT` or `PROOFMARGIN_DATA` to change the port or storage location. Stop the app before backing up the SQLite file. Provider settings stay in process memory and need to be re-entered after a restart. Installing dependencies and fetching arXiv PDFs require network access.
+Run as a single local user. The server binds to loopback. Set `PORT` or `PROOFMARGIN_DATA` to change the port or storage directory. Stop the app before copying the SQLite file for backup. Model settings, keys and response cache are process-local. Network access is needed for installation, arXiv fetches and remote model requests.
 
-Candidate relationships require verification. The parser supports embedded text and common English section names. OCR, structural math/tables, exact visual highlights, workspaces and cross-paper comparison remain roadmap items.
-
-MIT license. See [third-party notices](THIRD_PARTY.md).
+PDF parsing covers embedded text and candidate sections, equations and captions. See the [evaluation](docs/evaluation.md) for observed gaps. MIT license. See [third-party notices](THIRD_PARTY.md).

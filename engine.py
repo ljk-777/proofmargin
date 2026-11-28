@@ -3,8 +3,10 @@ import hashlib
 import io
 import re
 
-from pdfminer.high_level import extract_pages
-from pdfminer.layout import LTTextBox
+from pdfminer.converter import PDFPageAggregator
+from pdfminer.layout import LAParams, LTFigure, LTImage, LTTextBox
+from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
+from pdfminer.pdfpage import PDFPage
 
 HEADINGS = {
     'abstract': 'Overview', 'introduction': 'Research Problem',
@@ -16,7 +18,39 @@ HEADINGS = {
 }
 
 RELATIONS = ['supports', 'addresses', 'requires', 'contradicts', 'compares_with']
-KINDS = list(dict.fromkeys([*HEADINGS.values(), 'Hypothesis', 'Contribution', 'Equation', 'Section']))
+KINDS = list(dict.fromkeys([*HEADINGS.values(), 'Hypothesis', 'Contribution', 'Equation', 'Section', 'Figure', 'Table']))
+
+
+class ProvenanceAggregator(PDFPageAggregator):
+    def begin_page(self, page, ctm):
+        self.page_transform = ctm
+        super().begin_page(page, ctm)
+
+    def pdf_bbox(self, bbox):
+        a, b, c, d, e, f = self.page_transform
+        determinant = a * d - b * c
+        points = [((d * (x - e) - c * (y - f)) / determinant,
+                   (a * (y - f) - b * (x - e)) / determinant)
+                  for x in (bbox[0], bbox[2]) for y in (bbox[1], bbox[3])]
+        xs, ys = zip(*points)
+        return [min(xs), min(ys), max(xs), max(ys)]
+
+
+def page_images(container):
+    for item in container:
+        if isinstance(item, LTImage):
+            yield item
+        elif isinstance(item, LTFigure):
+            yield from page_images(item)
+
+
+def artifact_kind(text):
+    first = text.splitlines()[0]
+    if re.match(r'(?i)^(fig(?:ure)?\.?|table)\s+[A-Z]?\d+[\s.:]', first):
+        return 'Table' if first.casefold().startswith('table') else 'Figure'
+    if len(text) < 300 and re.search(r'\(\d+(?:\.\d+)?\)\s*$', text) and re.search(r'[=≤≥∑∫]', text):
+        return 'Equation'
+    return None
 
 
 def inspect_pdf(raw, title):
@@ -24,10 +58,15 @@ def inspect_pdf(raw, title):
              'sources': [], 'nodes': [], 'edges': []}
     section = 'Unclassified'
     current = None
-    for number, page in enumerate(extract_pages(io.BytesIO(raw)), 1):
+    resources = PDFResourceManager()
+    device = ProvenanceAggregator(resources, laparams=LAParams(detect_vertical=True))
+    interpreter = PDFPageInterpreter(resources, device)
+    for number, pdf_page in enumerate(PDFPage.get_pages(io.BytesIO(raw)), 1):
         if number > 300:
             raise ValueError('PDF exceeds the 300-page limit.')
         paper['pages'] = number
+        interpreter.process_page(pdf_page)
+        page = device.get_result()
         for box in page:
             if not isinstance(box, LTTextBox) or not (content := box.get_text().strip()):
                 continue
@@ -42,9 +81,17 @@ def inspect_pdf(raw, title):
                            'origin': 'heading heuristic', 'sources': []}
                 paper['nodes'].append(current)
             paper['sources'].append({'id': source_id, 'page': number, 'text': content,
-                                     'section': section, 'bbox': list(box.bbox)})
+                                     'section': section, 'bbox': list(box.bbox),
+                                     'pdf_bbox': device.pdf_bbox(box.bbox)})
+            if match := artifact_kind(content):
+                paper['nodes'].append({'id': f'artifact-{source_id}', 'label': first[:120],
+                                       'kind': match, 'origin': 'artifact candidate',
+                                       'sources': [source_id]})
             if current:
                 current['sources'].append(source_id)
+        paper.setdefault('image_regions', []).extend(
+            {'page': number, 'pdf_bbox': device.pdf_bbox(image.bbox)}
+            for image in page_images(page))
     if not paper['sources']:
         raise ValueError('No embedded text found. OCR is currently unavailable.')
     if not paper['nodes']:

@@ -2,26 +2,64 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ProofMargin</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+<title>ProofMargin</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script><script defer src="/research.js"></script>
 </head>
 <body>
-<header><a class="brand" href="/">ProofMargin</a><span>研究阅读工作台</span><button id="settings">模型设置</button></header>
+<header><a class="brand" href="/">ProofMargin</a><span>研究阅读工作台</span><button id="projects" type="button">研究空间</button><button id="settings">模型设置</button></header>
 <main>
 <aside><h2>论文库</h2><label class="upload">导入 PDF<input id="file" type="file" accept="application/pdf,.pdf"></label>
 <form id="arxiv"><input name="url" type="url" placeholder="https://arxiv.org/abs/…" aria-label="arXiv 链接" required><button>导入 arXiv</button></form>
 <nav id="library" aria-label="论文库"></nav></aside>
 <section class="reader"><h1 id="title">打开一篇论文</h1><p id="welcome">导入带文本层的 PDF，查看候选结构并核对原文。</p>
 <div id="reader" hidden><div class="toolbar"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button><a id="open" target="_blank" rel="noopener">打开原文 ↗</a></div>
-<iframe id="pdf" title="PDF 原文"></iframe><details open><summary>当前页文本</summary><div id="passages"></div></details></div></section>
+<div id="page-image" hidden><canvas id="page-canvas" aria-label="可点击的 PDF 页面"></canvas></div><iframe id="pdf" title="PDF 原文"></iframe><details id="latex-tools"><summary>LaTeX 源码</summary>
+<label class="upload">附加本地 .tex<input id="latex-file" type="file" accept=".tex,text/plain"></label>
+<form id="arxiv-source"><input name="url" type="url" placeholder="https://arxiv.org/abs/…" aria-label="源码对应的 arXiv 链接" required><button>获取源码</button></form>
+<div id="tex-files"></div></details>
+<details open><summary>当前页文本</summary><div id="passages"></div></details></div></section>
 <section id="workspace" hidden><h2>论文逻辑图</h2><p class="muted">候选关系来自章节类型，需对照原文核验。</p>
-<div id="graph"></div><div id="edges"></div>
+<details open><summary>节点与关系</summary><div id="graph-map"><canvas id="graph-lines" aria-hidden="true"></canvas><div id="graph"></div></div><div id="edges"></div></details>
+<form id="new-node"><label>以当前摘录创建节点<input name="label" maxlength="160" required></label><select name="kind" aria-label="新节点类型"></select><button>创建</button></form>
 <form id="edit"><h2>编辑节点</h2><label>名称<input name="label" maxlength="160" required></label><label>节点类型<select name="kind"></select></label><button>保存节点</button></form>
 <form id="edge"><h2>关联节点</h2><select name="relation" aria-label="关系"></select><select name="target" aria-label="目标节点"></select><button>保存关系</button></form>
-<h2>原文证据</h2><div id="evidence"></div><blockquote id="excerpt"></blockquote>
-<form id="explain"><h2>模型解释</h2><textarea name="question" aria-label="向模型提问" maxlength="2000" required>请用中文解释这段内容，指出设计动机与证据缺口。</textarea>
-<label class="consent"><input type="checkbox" required> 我有权向配置的模型端点发送当前摘录（最多 6,000 字符）及问题。</label><button>发送摘录</button></form>
-<pre id="answer"></pre></section>
+<details id="claim-panel"><summary>实验论证</summary><div id="claims"></div>
+<form id="review" hidden><label>结论<select name="node"></select></label>
+<label>原文证据<select name="source"></select></label>
+<label>作者报告的实验事实<textarea name="reported_fact" maxlength="1500"></textarea></label>
+<label>核验结果<select name="verdict"><option value="insufficient">证据不足</option><option value="supports">支持</option><option value="partially_supports">部分支持</option><option value="contradicts">矛盾</option></select></label>
+<label>个人判断、对照或局限<textarea name="analysis" maxlength="3000"></textarea></label>
+<div class="setup"></div><button>保存核验</button></form></details>
+<h2>原文证据</h2><div id="evidence"></div><p id="location"></p><div id="formula" hidden></div><blockquote id="excerpt"></blockquote>
+<form id="explain"><h2>模型解释</h2>
+<label>使用模型<select name="task"><option value="text">文本</option><option value="reasoning">推理</option><option value="vision">视觉</option></select></label>
+<p id="model-target" class="muted"></p><textarea name="question" aria-label="向模型提问" maxlength="2000" required>请用中文解释这段内容，指出设计动机与证据缺口。</textarea>
+<label class="consent"><input type="checkbox" required> 我有权向配置的模型端点发送当前摘录（最多 6,000 字符）及问题。</label>
+<label id="page-permission" class="consent" hidden><input name="pageConsent" type="checkbox"> 我同意发送所选摘录所在的完整 PDF 页面图像。</label>
+<label class="consent"><input name="follow" type="checkbox"> 附上此摘录的最近 3 轮对话。</label>
+<label class="consent"><input name="useCache" type="checkbox" checked> 复用本次会话内的相同回答。</label>
+<button>发送摘录</button></form>
+<div id="conversation"></div><div id="citations"></div></section>
 </main>
 <p id="status" role="status"></p>
-<dialog id="dialog"><form id="config"><h2>OpenAI-compatible 模型</h2><p>设置与密钥仅保存在服务进程内存中。</p><label>Base URL<input name="base" type="url" placeholder="https://provider.example/v1" required></label><label>Model<input name="model" required></label><label>API Key<input name="key" type="password" autocomplete="off"></label><label>输出令牌上限<input name="limit" type="number" min="64" max="4096" value="900" required></label><button>应用设置</button><button id="cancel" type="button">取消</button></form></dialog>
+<dialog id="project-dialog" class="project-dialog"><div class="dialog-bar"><h2>研究空间</h2><button id="close-projects">关闭</button></div>
+<form id="create-project" class="row"><label>新空间名称<input name="name" maxlength="120" required></label><button>创建</button></form>
+<label>打开空间<select id="project-list"></select></label>
+<div id="project-content" hidden>
+<div class="row"><button id="add-membership">添加当前论文</button><div id="exports"></div></div>
+<div id="members"></div>
+<div id="records"></div>
+<form id="record"><h2>研究条目</h2><input type="hidden" name="id">
+<label>类型<select name="kind"><option value="note">个人笔记</option><option value="question">研究问题</option><option value="comparison">论文比较</option></select></label>
+<label>标题或比较维度<input name="label" maxlength="160" required></label>
+<label>内容<textarea name="value" maxlength="6000" required></textarea></label>
+<label class="consent"><input name="attach" type="checkbox"> 附上当前原文摘录<span id="attachment"></span></label>
+<div id="comparison-fields" hidden><label>比较类型<select name="mode"><option value="descriptive">方法或设计</option><option value="experiment">实验数值</option></select></label><div class="setup"></div></div>
+<div class="row"><button>保存条目</button><button type="reset">新建条目</button></div></form>
+<div id="matrix"></div></div><p id="project-status" role="status"></p></dialog>
+<dialog id="dialog"><form id="config"><h2>OpenAI-compatible 模型</h2><p>设置与密钥仅保存在服务进程内存中。</p>
+<label>角色<select name="task"><option value="text">文本</option><option value="reasoning">推理</option><option value="vision">视觉</option></select></label>
+<label>Base URL<input name="base" type="url" placeholder="https://provider.example/v1" required></label><label>Model<input name="model" required></label><label>API Key<input name="key" type="password" autocomplete="off"></label><label>输出令牌上限<input name="limit" type="number" min="64" max="4096" value="900" required></label><label>令牌参数<select name="token_parameter"><option value="max_tokens">max_tokens</option><option value="max_completion_tokens">max_completion_tokens</option></select></label>
+<label>温度（可留空）<input name="temperature" type="number" min="0" max="2" step="0.1"></label>
+<p id="config-status" role="status"></p>
+<button>应用设置</button><button id="remove-profile" type="button">清除此角色设置</button><button id="cancel" type="button">取消</button></form></dialog>
 </body></html>

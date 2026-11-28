@@ -1,0 +1,13 @@
+{
+  "name": "proofmargin",
+  "private": true,
+  "version": "0.4.0-dev.1",
+  "license": "MIT",
+  "scripts": {
+    "check": "node --check static/app.js && node --check static/pdf-viewer.mjs && node --check static/research.js"
+  },
+  "dependencies": {
+    "katex": "0.19.1",
+    "pdfjs-dist": "6.5.438"
+  }
+}

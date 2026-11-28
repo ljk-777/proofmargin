@@ -1,8 +1,71 @@
 'use strict';
 const get = id => document.getElementById(id);
-const kinds = ['Overview','Research Problem','Research Gap','Mechanism','Experiment','Discussion','Claim','Limitation','References','Hypothesis','Contribution','Equation','Section'];
+const kinds = ['Overview','Research Problem','Research Gap','Mechanism','Experiment','Discussion','Claim','Limitation','References','Hypothesis','Contribution','Equation','Section','Figure','Table'];
 const relations = ['supports','addresses','requires','contradicts','compares_with'];
 let paper, node, source, page = 1;
+const pdfViewer = import('/pdf-viewer.mjs').catch(() => null);
+let mathRenderer;
+let profiles = {};
+const conversations = new Map();
+function conversationKey(paperId, sourceId) { return paperId + '/' + sourceId; }
+async function loadProfiles() {
+  profiles = await api('model-profiles');
+  describeProfile();
+}
+function describeProfile() {
+  const task = get('explain').elements.task.value;
+  const model = profiles[task];
+  get('model-target').textContent = model ? model.host + ' · ' + model.model : '该角色尚未配置';
+  const visual = task === 'vision';
+  get('page-permission').hidden = !visual;
+  get('explain').elements.pageConsent.required = visual;
+}
+function updateConversation() {
+  const turns = paper && source ? conversations.get(conversationKey(paper.id, source.id)) || [] : [];
+  const cards = turns.map(turn => {
+    const section = document.createElement('article');
+    section.className = 'review-card';
+    const question = document.createElement('strong');
+    question.textContent = '提问 · ' + turn.question;
+    const answer = document.createElement('pre');
+    answer.textContent = turn.result.answer;
+    const meta = document.createElement('small');
+    const tokens = turn.result.usage?.total_tokens;
+    meta.textContent = 'AI 分析 · ' + turn.task + (Number.isFinite(tokens) ? ' · ' + tokens + ' 令牌' : '') +
+      (turn.result.cached ? ' · 缓存' : '');
+    section.append(question, answer, meta);
+    return section;
+  });
+  get('conversation').replaceChildren(...cards);
+  const result = turns.at(-1)?.result;
+  const citations = (result?.citations || []).map(id => button('模型引用 · ' + id, () => {
+    const item = bySource(id);
+    select(node, item);
+  }));
+  if (result?.invalid_citations?.length) {
+    const warning = document.createElement('p');
+    warning.textContent = '模型引用了未发送的来源 ' + result.invalid_citations.join(', ');
+    citations.push(warning);
+  }
+  get('citations').replaceChildren(...citations);
+}
+function sourceLocation(excerpt) {
+  return excerpt.type === 'latex' || excerpt.file
+    ? excerpt.file + ' · 第 ' + excerpt.line + '–' + (excerpt.end_line || excerpt.line) + ' 行'
+    : '第 ' + excerpt.page + ' 页';
+}
+function showFormula(excerpt) {
+  const formula = get('formula');
+  formula.hidden = true;
+  if (!excerpt?.latex) return;
+  mathRenderer ||= import('/vendor/katex/katex.mjs').then(module => module.default).catch(() => null);
+  mathRenderer.then(renderer => {
+    if (source !== excerpt || !renderer) return;
+    formula.hidden = false;
+    renderer.render(excerpt.latex, formula, {output: 'mathml', displayMode: true,
+      trust: false, throwOnError: false, maxExpand: 100, maxSize: 12});
+  });
+}
 async function api(path, body, title) {
   const headers = {'X-ProofMargin': '1'};
   if (title) headers['X-Paper-Title'] = encodeURIComponent(title);
@@ -38,23 +101,40 @@ function showPage(number) {
   get('page').textContent = page + ' / ' + paper.pages;
   get('prev').disabled = page === 1;
   get('next').disabled = page === paper.pages;
-  get('passages').replaceChildren(...paper.sources.filter(item => item.page === page).map(item =>
-    button(item.text.slice(0, 150), () => {
-      const related = paper.nodes.find(candidate => candidate.sources.includes(item.id));
-      select(related, item);
-    })));
+  const activePaper = paper.id;
+  const currentPage = page;
+  const passages = paper.sources.filter(item => item.page === currentPage);
+  function selectPassage(id) {
+    const item = bySource(id);
+    const related = paper.nodes.find(candidate => candidate.sources.includes(id) && candidate.origin === 'artifact candidate') ||
+      paper.nodes.find(candidate => candidate.sources.includes(id));
+    select(related, item);
+  }
+  get('passages').replaceChildren(...passages.map(item =>
+    button(item.text.slice(0, 150), () => selectPassage(item.id))));
+  pdfViewer.then(viewer => {
+    if (viewer && paper.id === activePaper && page === currentPage) {
+      viewer.show(url.split('#')[0], page, passages, source?.id, selectPassage);
+    }
+  });
 }
 function select(next, excerpt) {
   node = next;
   source = excerpt ?? (node && bySource(node.sources[0]));
   get('excerpt').textContent = source ? source.text : '此节点没有证据';
-  get('answer').textContent = '';
-  get('explain').reset();
-  get('explain').querySelector('button').disabled = !source || !node;
+  get('location').textContent = source ? sourceLocation(source) : '';
+  showFormula(source);
+  get('explain').querySelectorAll('input[type=checkbox]').forEach(input => {
+    if (input.required || input.name === 'pageConsent') input.checked = false;
+  });
+  get('explain').querySelector('button').disabled = !source;
+  describeProfile();
+  updateConversation();
   get('edit').hidden = get('edge').hidden = !node;
-  if (source) showPage(source.page);
+  get('new-node').hidden = !source;
+  if (source?.page) showPage(source.page);
   get('evidence').replaceChildren(...(node?.sources || []).map(id =>
-    button('第 ' + bySource(id).page + ' 页 · ' + id, () => select(node, bySource(id)))));
+    button(sourceLocation(bySource(id)), () => select(node, bySource(id)))));
   if (node) {
     get('edit').elements.label.value = node.label;
     get('edit').elements.kind.value = node.kind;
@@ -68,12 +148,22 @@ function render(next, selection, excerpt) {
   get('title').textContent = paper.title;
   get('welcome').hidden = true;
   get('reader').hidden = get('workspace').hidden = false;
+  get('tex-files').replaceChildren(...(paper.source_files || []).map(file => {
+    const block = document.createElement('details');
+    const title = document.createElement('summary');
+    title.textContent = file.name;
+    const content = document.createElement('pre');
+    content.textContent = file.text;
+    block.append(title, content);
+    return block;
+  }));
   get('graph').replaceChildren(...paper.nodes.map(item => {
     const card = button(item.label, () => select(item));
     const kind = document.createElement('small');
     kind.textContent = item.kind + ' · ' + item.origin;
     card.prepend(kind);
     card.dataset.id = item.id;
+    card.dataset.kind = item.kind;
     return card;
   }));
   get('edges').replaceChildren(...paper.edges.map(item => {
@@ -87,6 +177,8 @@ function render(next, selection, excerpt) {
     return row;
   }));
   showPage(1);
+  requestAnimationFrame(drawGraph);
+  document.dispatchEvent(new Event('paper-rendered'));
   select(paper.nodes.find(item => item.id === selection) || paper.nodes[0], bySource(excerpt));
 }
 async function library(id) {
@@ -101,10 +193,75 @@ function form(id, action) {
   get(id).onsubmit = guarded(event => action(Object.fromEntries(new FormData(event.currentTarget))));
 }
 options(get('edit').elements.kind, kinds.map(kind => [kind, kind]));
+options(get('new-node').elements.kind, kinds.map(kind => [kind, kind]));
+form('new-node', async fields => {
+  const id = paper.id;
+  const updated = await api('node', {...fields, paper: id, source: source.id});
+  if (paper.id === id) render(updated, updated.nodes.at(-1).id);
+  get('new-node').reset();
+});
+function drawGraph() {
+  const map = get('graph-map');
+  if (!paper || !map.clientWidth || !map.clientHeight) return;
+  const canvas = get('graph-lines');
+  const ratio = Math.min(2, devicePixelRatio);
+  const bounds = map.getBoundingClientRect();
+  canvas.width = Math.round(bounds.width * ratio);
+  canvas.height = Math.round(bounds.height * ratio);
+  const ctx = canvas.getContext('2d');
+  ctx.scale(ratio, ratio);
+  const boxes = new Map([...get('graph').children].map(card => [card.dataset.id, card.getBoundingClientRect()]));
+  for (const edge of paper.edges) {
+    const from = boxes.get(edge.from);
+    const to = boxes.get(edge.to);
+    if (!from || !to) continue;
+    const fy = (from.top + from.height / 2) - bounds.top;
+    const ty = (to.top + to.height / 2) - bounds.top;
+    const side = from.left === to.left || from.left < to.left ? 'right' : 'left';
+    const targetSide = from.left === to.left ? side : side === 'right' ? 'left' : 'right';
+    const fx = from[side] - bounds.left;
+    const tx = to[targetSide] - bounds.left;
+    const control = fx + (side === 'right' ? 15 : -15);
+    const near = tx + (targetSide === 'right' ? 15 : -15);
+    ctx.strokeStyle = edge.origin === 'user' ? '#23684e' : '#888d69';
+    ctx.setLineDash(edge.origin === 'user' ? [] : [3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(fx, fy);
+    ctx.bezierCurveTo(control, fy, near, ty, tx, ty);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(tx + Math.sign(near - tx) * 5, ty - 4);
+    ctx.lineTo(tx, ty);
+    ctx.lineTo(tx + Math.sign(near - tx) * 5, ty + 4);
+    ctx.stroke();
+  }
+}
+new ResizeObserver(drawGraph).observe(get('graph-map'));
 options(get('edge').elements.relation, relations.map(rel => [rel, rel]));
 get('prev').onclick = () => showPage(page - 1);
 get('next').onclick = () => showPage(page + 1);
-get('settings').onclick = () => get('dialog').showModal();
+get('settings').onclick = guarded(async () => {
+  get('dialog').showModal();
+  await loadProfiles();
+  describeSettings();
+});
+function describeSettings() {
+  const model = profiles[get('config').elements.task.value];
+  get('config-status').textContent = model ? '当前设置 ' + model.host + ' · ' + model.model : '';
+  get('remove-profile').disabled = !model;
+}
+get('config').elements.task.onchange = () => {
+  const fields = get('config').elements;
+  fields.base.value = fields.model.value = fields.key.value = fields.temperature.value = '';
+  describeSettings();
+};
+get('remove-profile').onclick = guarded(async () => {
+  await api('config', {task: get('config').elements.task.value, remove: true});
+  await loadProfiles();
+  describeSettings();
+});
+get('explain').elements.task.onchange = describeProfile;
 get('cancel').onclick = () => get('dialog').close();
 get('file').onchange = guarded(async event => {
   const file = event.target.files[0];
@@ -114,6 +271,23 @@ get('file').onchange = guarded(async event => {
   finally { event.target.value = ''; }
   get('status').textContent = '导入完成';
 });
+get('latex-file').onchange = guarded(async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const id = paper.id;
+  try {
+    const updated = await api('papers/' + id + '/latex', file, file.name);
+    if (id === paper.id) render(updated, node?.id, source?.id);
+  } finally { event.target.value = ''; }
+  get('status').textContent = 'LaTeX 源码已附加';
+});
+form('arxiv-source', async body => {
+  const id = paper.id;
+  get('status').textContent = '正在获取 LaTeX 源码…';
+  const updated = await api('arxiv-source', {...body, paper: id});
+  if (id === paper.id) render(updated, node?.id, source?.id);
+  get('status').textContent = 'LaTeX 源码已附加';
+});
 form('arxiv', async body => {
   get('status').textContent = '正在下载并解析…';
   await library((await api('arxiv', body)).id);
@@ -121,7 +295,10 @@ form('arxiv', async body => {
 });
 form('config', async body => {
   await api('config', body);
-  get('config').elements.key.value = '';
+  const task = body.task;
+  get('config').reset();
+  get('config').elements.task.value = task;
+  await loadProfiles();
   get('dialog').close();
   get('status').textContent = '模型已配置';
 });
@@ -133,15 +310,34 @@ for (const action of ['edit', 'edge']) form(action, async fields => {
   get('status').textContent = '已保存';
 });
 form('explain', async fields => {
-  const sourceId = source.id;
+  const excerpt = source;
   const paperId = paper.id;
-  get('status').textContent = '正在等待模型…';
-  const result = await api('explain', {...fields, paper: paperId, node: node.id,
-    source: sourceId, consent: true});
-  if (paper.id === paperId && source?.id === sourceId) {
-    get('answer').textContent = 'AI 分析 · 已发送摘录 ' + result.sources.join(', ') + '\n\n' +
-      result.answer + (result.usage ? '\n\n令牌用量 ' + JSON.stringify(result.usage) : '');
+  const key = conversationKey(paperId, excerpt.id);
+  const previous = conversations.get(key) || [];
+  const history = fields.follow ? previous.slice(-3).flatMap(turn => [
+    {role: 'user', content: turn.question.slice(0, 1600)},
+    {role: 'assistant', content: turn.result.answer.slice(0, 1600)},
+  ]) : [];
+  let image;
+  if (fields.task === 'vision') {
+    const viewer = await pdfViewer;
+    if (!viewer || !excerpt.page) throw Error('视觉模型需要已渲染的 PDF 摘录。');
+    image = viewer.pageImage('/api/papers/' + paperId + '/pdf', excerpt.page);
   }
-  get('status').textContent = '模型请求已完成';
+  get('status').textContent = '正在等待模型…';
+  const result = await api('explain', {task: fields.task, question: fields.question,
+    paper: paperId, node: node?.id, source: excerpt.id, consent: true,
+    page_consent: !!fields.pageConsent, use_cache: !!fields.useCache, history, image});
+  conversations.set(key, [...(conversations.get(key) || []), {question: fields.question,
+    task: fields.task, result}].slice(-8));
+  if (conversations.size > 32) conversations.delete(conversations.keys().next().value);
+  if (paper.id === paperId && source?.id === excerpt.id) {
+    updateConversation();
+    document.querySelector('#explain input[required]').checked = false;
+    get('explain').elements.pageConsent.checked = false;
+  }
+  get('status').textContent = result.cached ? '已读取会话缓存' : '模型请求已完成';
 });
-guarded(() => library())();
+guarded(async () => {
+  await Promise.all([library(), loadProfiles()]);
+})();

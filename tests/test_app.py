@@ -3,26 +3,26 @@ import tempfile
 import threading
 import unittest
 import urllib.request
-from http.server import HTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
 import app
 
 
-def sample_pdf():
+def sample_pdf(variant="Error declined from 10 to 8.", rotation=0):
     """Original two-page synthetic paper with a known citation on page two."""
     texts = [
         'BT /F1 16 Tf 50 730 Td (1 Introduction) Tj 0 -20 Td (Does calibration reduce error?) Tj ET '
         'BT /F1 16 Tf 50 620 Td (2 Methods) Tj 0 -20 Td (Apply a fixed calibration constant.) Tj ET',
-        'BT /F1 16 Tf 50 730 Td (3 Results) Tj 0 -20 Td (Error declined from 10 to 8.) Tj ET '
+        f'BT /F1 16 Tf 50 730 Td (3 Results) Tj 0 -20 Td ({variant}) Tj ET '
         'BT /F1 16 Tf 50 620 Td (4 Conclusion) Tj 0 -20 Td (The calibration reduced measured error.) Tj ET',
     ]
     objects = [
         '<< /Type /Catalog /Pages 2 0 R >>',
         '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
         *[f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] '
-          f'/Resources << /Font << /F1 5 0 R >> >> /Contents {i} 0 R >>' for i in (6, 7)],
+          f'/Rotate {rotation} /Resources << /Font << /F1 5 0 R >> >> /Contents {i} 0 R >>' for i in (6, 7)],
         '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
         *[f'<< /Length {len(t)} >>\nstream\n{t}\nendstream' for t in texts],
     ]
@@ -54,11 +54,11 @@ class WorkspaceTest(unittest.TestCase):
         self.worker.join()
         self.server.server_close()
 
-    def request(self, path, payload=None, header=True):
+    def request(self, path, payload=None, header=True, headers=None):
         if isinstance(payload, dict):
             payload = json.dumps(payload).encode()
         req = urllib.request.Request(f'http://127.0.0.1:{self.server.server_port}/api/{path}', payload,
-                                     {'X-ProofMargin': '1'} if header else {})
+                                     {**({'X-ProofMargin': '1'} if header else {}), **(headers or {})})
         with urllib.request.urlopen(req, timeout=5) as res:
             return json.load(res) if res.headers.get_content_type() == 'application/json' else res.read()
 
@@ -92,6 +92,112 @@ class WorkspaceTest(unittest.TestCase):
             adapter.assert_not_called()
             self.assertEqual(self.request('explain', {**body, 'consent': True})['answer'], 'Example')
             self.assertEqual(adapter.call_args.kwargs['sources'], [source])
+
+    def test_workspace_evidence_and_incremental_comparison(self):
+        first_pdf = sample_pdf()
+        first = self.request('upload', first_pdf)['id']
+        other = self.request('upload', sample_pdf('Error declined from 10 to 7.'))['id']
+        workspace = self.request('workspaces', {'name': 'Calibration'})
+        scope = {'workspace': workspace['id']}
+        self.request('membership', {**scope, 'paper': first})
+        document = self.request(f'papers/{first}')
+        result = next(s for s in document['sources'] if 'Error declined' in s['text'])
+        claim = document['claim_matrix'][0]
+        self.assertIsNone(claim['review'])
+        reviewed = self.request('claim-review', {
+            'paper': first, 'node': claim['node'], 'source': result['id'],
+            'verdict': 'partially_supports', 'reported_fact': '10 to 8',
+            'analysis': 'Single test split', 'dataset': 'Calibration toy',
+        })
+        self.assertEqual(reviewed['claim_matrix'][0]['review']['source'], result['id'])
+        note = self.request('record', {**scope, 'kind': 'note', 'label': 'My note', 'value': 'Preserve me'})
+        original_note = note['records'][0]
+        settings = {'dataset': 'Calibration toy', 'split': 'validation', 'unit': '%',
+                    'metric': 'error', 'protocol': 'Protocol A'}
+        compare = {**scope, 'kind': 'comparison', 'label': 'Test error', 'mode': 'experiment', **settings}
+        self.request('record', {**compare, 'paper': first, 'source': result['id'], 'value': '8'})
+        self.request('membership', {**scope, 'paper': other})
+        other_document = self.request(f'papers/{other}')
+        other_result = next(s for s in other_document['sources'] if 'Error declined' in s['text'])
+        second = self.request('record', {**compare, 'paper': other, 'source': other_result['id'],
+                                         'value': '=7', 'split': 'test'})
+        self.assertEqual(second['matrix'][0]['comparability'], 'different_conditions')
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('record', {**compare, 'paper': first, 'source': 'missing', 'value': '7'})
+        error.exception.close()
+        self.request('upload', first_pdf)
+        saved = self.request(f"workspaces/{workspace['id']}")
+        self.assertEqual(saved['records'][0], original_note)
+        self.assertEqual(saved['records'][1]['page'], 2)
+        self.assertEqual(self.request(f"workspaces/{workspace['id']}/export/json")['id'], workspace['id'])
+        self.assertIn(b"'=7", self.request(f"workspaces/{workspace['id']}/export/csv"))
+
+    def test_rotated_annotations_are_stored_in_pdf_user_coordinates(self):
+        plain = self.request('upload', sample_pdf())['id']
+        rotated = self.request('upload', sample_pdf(rotation=90))['id']
+        normal_document = self.request(f'papers/{plain}')
+        rotated_document = self.request(f'papers/{rotated}')
+        origin = normal_document['sources'][0]['pdf_bbox']
+        rotation = next(source for source in rotated_document['sources']
+                        if 'Introduction' in source['text'])['pdf_bbox']
+        for expected, actual in zip(origin, rotation):
+            self.assertAlmostEqual(expected, actual, places=2)
+
+    def test_attach_latex_source_formula_and_keep_review(self):
+        ident = self.request('upload', sample_pdf())['id']
+        document = self.request(f'papers/{ident}')
+        claim = document['claim_matrix'][0]
+        self.request('claim-review', {
+            'paper': ident, 'node': claim['node'], 'verdict': 'insufficient',
+            'analysis': 'Need test-set evidence',
+        })
+        tex = br"\section{Loss}" + b"\n" + br"\begin{equation} E = x^2 \label{eq:loss} \end{equation}"
+        headers = {'X-Paper-Title': 'loss.tex'}
+        attached = self.request(f'papers/{ident}/latex', tex, headers=headers)
+        equation = next(n for n in attached['nodes'] if n['kind'] == 'Equation')
+        source = next(s for s in attached['sources'] if s['id'] == equation['sources'][0])
+        self.assertEqual((source['file'], source['line'], source['latex']), ('loss.tex', 2, 'E = x^2'))
+        duplicate = self.request(f'papers/{ident}/latex', tex, headers=headers)
+        self.assertEqual(len(duplicate['source_files']), 1)
+        self.assertEqual(duplicate['claim_matrix'][0]['review']['analysis'], 'Need test-set evidence')
+
+    def test_compatible_upstream_roles_cache_and_citation_validation(self):
+        received = []
+
+        class Upstream(BaseHTTPRequestHandler):
+            def do_POST(self):
+                received.append((self.path, self.headers.get('Authorization'),
+                                 json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
+                answer = '[p1-b1] is present. [p99-b99] is not.'
+                payload = json.dumps({'choices': [{'message': {'content': answer}}],
+                                      'usage': {'total_tokens': 42}}).encode()
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+        upstream = HTTPServer(('127.0.0.1', 0), Upstream)
+        thread = threading.Thread(target=upstream.serve_forever)
+        thread.start()
+        self.addCleanup(upstream.server_close)
+        self.addCleanup(thread.join)
+        self.addCleanup(upstream.shutdown)
+        root = f'http://127.0.0.1:{upstream.server_port}/v1'
+        self.request('config', {'base': root, 'key': 'test-adapter-secret', 'model': 'r',
+                                'limit': 300, 'task': 'reasoning', 'token_parameter': 'max_completion_tokens'})
+        ident = self.request('upload', sample_pdf())['id']
+        self.assertNotIn('test-adapter-secret', json.dumps(self.request('model-profiles')))
+        question = {'paper': ident, 'source': 'p1-b1', 'question': 'Why?', 'task': 'reasoning', 'consent': True}
+        result = self.request('explain', question)
+        self.assertEqual(result['citations'], ['p1-b1'])
+        self.assertEqual(result['invalid_citations'], ['p99-b99'])
+        self.assertEqual(result['usage']['total_tokens'], 42)
+        self.assertTrue(self.request('explain', question)['cached'])
+        self.assertEqual(len(received), 1)
+        self.assertEqual(received[0][0:2], ('/v1/chat/completions', 'Bearer test-adapter-secret'))
+        self.assertEqual(received[0][2]['max_completion_tokens'], 300)
+        content = json.loads(received[0][2]['messages'][-1]['content'])
+        self.assertEqual([s['id'] for s in content['excerpts']], ['p1-b1'])
 
     def test_reject_cross_origin_style_write_and_non_pdf(self):
         with self.assertRaises(urllib.error.HTTPError) as error:
