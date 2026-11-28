@@ -73,3 +73,21 @@ header #projects{margin-left:auto}
 #draft-results>details{border-top:1px solid #d1dacd;padding-top:.5rem}
 #zotero-button{margin-bottom:.65rem}
 #code-links div{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;margin:.4rem 0}
+#table-evidence{overflow:auto;max-height:22rem}
+#table-evidence caption{text-align:left;font-size:.85rem;padding:.4rem 0}
+#table-evidence td{min-width:0;padding:0}
+#table-evidence td button{font-size:.8rem;border:0;white-space:nowrap;padding:.3rem;width:100%}
+#reference-list{display:grid;gap:.3rem;max-height:11rem;overflow:auto}
+#reference-list button{text-align:left}
+.library-filter{display:grid;gap:.3rem;margin:.35rem 0 .6rem}
+@media(min-width:951px){
+  body{display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh;overflow:hidden}
+  main{min-height:0}
+  main>aside,main>section{overflow:auto;scrollbar-gutter:stable}
+  .reader .toolbar{position:sticky;top:-1.15rem;z-index:1;background:#fffdf7;padding:.55rem 0}
+}
+header button{background:#254e43;color:#f7f5e8;border-color:#668e78}
+header button:hover{background:#3a6756}
+#library button[aria-current="true"]{background:#dceadc;border-color:#56846b;font-weight:600}
+#excerpt{max-height:13rem;overflow:auto}
+#edit-panel form:first-of-type{margin-top:.75rem}

@@ -4,6 +4,10 @@
 
 [English](README.md) · [架构](docs/architecture.md) · [调研](docs/research.md) · [评测](docs/evaluation.md) · [贡献指南](CONTRIBUTING.md)
 
+![ProofMargin 读取原创示例 PDF，并在原文高亮选中的表格单元格](docs/demo.png)
+
+截图使用下方命令生成的原创两页样例。数据库备份与升级参见[部署文档](docs/deployment.md)。
+
 ## 安装和启动
 
 需要 Python 3.11+、Node.js 22.13+、npm 和近期版本的 Chrome。Node 依赖提供本地 PDF.js 与公式渲染资源，运行时不需要 npm 常驻进程。
@@ -19,7 +23,7 @@ python app.py
 打开 [本地工作台](http://127.0.0.1:8765)。可用以下命令生成原创两页 PDF。
 
 ```sh
-PYTHONPATH=tests python -c 'from pathlib import Path; from test_app import sample_pdf; Path("sample.pdf").write_bytes(sample_pdf())'
+PYTHONPATH=tests python -c 'from pathlib import Path; from test_app import sample_pdf; Path("sample.pdf").write_bytes(sample_pdf(table=True))'
 ```
 
 1. 导入 PDF 或 arXiv PDF 链接。点击逻辑图节点可高亮原文。点击页面上的文本区域可反查摘录和节点。

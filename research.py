@@ -4,6 +4,7 @@ import io
 import json
 from collections import defaultdict
 from uuid import uuid4
+from urllib.parse import urlencode
 
 RECORD_KINDS = {'question', 'note', 'comparison'}
 VERDICTS = {'supports', 'partially_supports', 'contradicts', 'insufficient'}
@@ -143,8 +144,11 @@ def claim_matrix(db, paper):
             candidates.append({'node': experiment['id'], 'label': experiment['label'],
                                'relation': edge['relation'], 'origin': edge['origin'],
                                'sources': experiment['sources'][:2]})
+        original = [sources[ident] for ident in node['sources'] if ident in sources]
+        statement = next((item for item in original if len(item['text'].strip()) > len(node['label']) + 15),
+                         original[0] if original else None)
         rows.append({'node': node['id'], 'label': node['label'],
-                     'statement': sources.get(node['sources'][0]) if node['sources'] else None,
+                     'statement': statement,
                      'candidates': candidates, 'review': reviews.get(node['id'])})
     return rows
 
@@ -170,16 +174,21 @@ def save_review(db, paper, body):
                (paper['id'], body['node'], json.dumps(document, ensure_ascii=False)))
 
 
-def export_workspace(workspace, format_name):
+def export_workspace(workspace, format_name, base_url='http://127.0.0.1:8765'):
+    def link(record):
+        if 'source' not in record:
+            return ''
+        return base_url + '/?' + urlencode({'paper': record['paper'], 'source': record['source']})
+
     if format_name == 'json':
         return json.dumps(workspace, ensure_ascii=False, indent=2), 'application/json'
     if format_name == 'csv':
         stream = io.StringIO(newline='')
         writer = csv.writer(stream)
-        writer.writerow(['kind', 'dimension', 'value', 'paper', 'source', 'page', 'file', 'line', 'end_line', 'mode', *EXPERIMENT_SETUP])
+        writer.writerow(['kind', 'dimension', 'value', 'paper', 'source', 'page', 'file', 'line', 'end_line', 'mode', *EXPERIMENT_SETUP, 'source_url'])
         for record in workspace['records']:
             values = [record.get(k, '') for k in ('kind', 'label', 'value', 'paper', 'source', 'page', 'file', 'line', 'end_line', 'mode')]
-            values += [record.get('setup', {}).get(k, '') for k in EXPERIMENT_SETUP]
+            values += [record.get('setup', {}).get(k, '') for k in EXPERIMENT_SETUP] + [link(record)]
             writer.writerow(["'" + value if isinstance(value, str) and
                              value.lstrip().startswith(('=', '+', '-', '@', '\t', '\r')) else value
                              for value in values])
@@ -191,5 +200,5 @@ def export_workspace(workspace, format_name):
         lines += [f'## {record["label"]}', '', record['value'], '']
         if 'source' in record:
             location = f'page {record["page"]}' if record['page'] else f'{record["file"]}:{record["line"]}'
-            lines += [f'Paper {record["paper"]} · {location} · {record["source"]}', '']
+            lines += [f'[Original evidence]({link(record)}) · {location} · {record["source"]}', '']
     return '\n'.join(lines), 'text/markdown'

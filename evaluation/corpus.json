@@ -1,0 +1,159 @@
+{
+  "coordinate_system": "physical PDF page index (1-based), PDF user space in points; cell target recorded from a 120 dpi page render",
+  "license_policy": "PMLR publisher copies; PMLR publication agreement CC BY 4.0. Full PDFs are fetched separately and never checked in.",
+  "papers": [
+    {
+      "id": "vpt",
+      "citation": "Yoo, Kim, Jung, Lee and Yoon. Improving Visual Prompt Tuning for Self-supervised Vision Transformers. ICML 2023.",
+      "category": "computer vision",
+      "landing": "https://proceedings.mlr.press/v202/yoo23a.html",
+      "pdf": "https://proceedings.mlr.press/v202/yoo23a/yoo23a.pdf",
+      "sha256": "8add4ec7fe9bb2c6da184d23176bbae865c2d05b37fd690b2abc1187ad297219",
+      "pages": 18,
+      "checks": [
+        {
+          "kind": "heading",
+          "label": "5.2.2. CLASSIFICATION ON VTAB-1K",
+          "page": 6
+        },
+        {
+          "kind": "heading",
+          "label": "5.2.3. SEMANTIC SEGMENTATION ON ADE20K",
+          "page": 6
+        },
+        {
+          "kind": "table_cell",
+          "table": "Table 1.",
+          "text": "73.39",
+          "point": [
+            480,
+            630
+          ],
+          "page": 6
+        }
+      ]
+    },
+    {
+      "id": "clip",
+      "citation": "Radford et al. Learning Transferable Visual Models From Natural Language Supervision. ICML 2021.",
+      "category": "multimodal learning",
+      "landing": "https://proceedings.mlr.press/v139/radford21a.html",
+      "pdf": "https://proceedings.mlr.press/v139/radford21a/radford21a.pdf",
+      "sha256": "2a4952960f350e50a3a4a847371b80b8aaa09ba82d1c2a8f6b30450e392a1fe4",
+      "pages": 16,
+      "checks": [
+        {
+          "kind": "heading",
+          "label": "2.4. Pre-training",
+          "page": 4
+        },
+        {
+          "kind": "heading",
+          "label": "3. Analysis",
+          "page": 4
+        },
+        {
+          "kind": "table_cell",
+          "table": "Table 1.",
+          "text": "76.2",
+          "point": [
+            467,
+            677
+          ],
+          "page": 4
+        }
+      ]
+    },
+    {
+      "id": "sac",
+      "citation": "Haarnoja, Zhou, Abbeel and Levine. Soft Actor-Critic: Off-Policy Maximum Entropy Deep Reinforcement Learning with a Stochastic Actor. ICML 2018.",
+      "category": "reinforcement learning",
+      "landing": "https://proceedings.mlr.press/v80/haarnoja18b.html",
+      "pdf": "https://proceedings.mlr.press/v80/haarnoja18b/haarnoja18b.pdf",
+      "sha256": "b071079b67ced375ad88cbbbfd2fc363b3b8ccd894766fb5d329e7ee30d843f5",
+      "pages": 10,
+      "checks": [
+        {
+          "kind": "heading",
+          "label": "5.1. Comparative Evaluation",
+          "page": 7
+        },
+        {
+          "kind": "heading",
+          "label": "5.2. Ablation Study",
+          "page": 7
+        },
+        {
+          "kind": "span",
+          "text": "1000 environment steps",
+          "point": [
+            58,
+            648
+          ],
+          "page": 7
+        },
+        {
+          "kind": "equation_region",
+          "label": "Equation (2)",
+          "text": "γ Est+1",
+          "point": [
+            91,
+            471
+          ],
+          "page": 4
+        },
+        {
+          "kind": "equation_region",
+          "label": "Equation (3)",
+          "text": "− log",
+          "point": [
+            132,
+            433
+          ],
+          "page": 4
+        }
+      ]
+    },
+    {
+      "id": "robot",
+      "citation": "Ha et al. Scaling Up and Distilling Down: Language-Guided Robot Skill Acquisition. CoRL 2023.",
+      "category": "robot learning",
+      "landing": "https://proceedings.mlr.press/v229/ha23a.html",
+      "pdf": "https://proceedings.mlr.press/v229/ha23a/ha23a.pdf",
+      "sha256": "f3761e52b72d78bcddd44d9dd70dcc1fe376b5bafcbf5c2de53adb874e3d36ef",
+      "pages": 12,
+      "checks": [
+        {
+          "kind": "heading",
+          "label": "4.3 Limitations",
+          "page": 8
+        },
+        {
+          "kind": "heading",
+          "label": "5 Conclusion",
+          "page": 8
+        },
+        {
+          "kind": "table_cell",
+          "table": "Table 5:",
+          "text": "79.0",
+          "point": [
+            493,
+            397
+          ],
+          "page": 8
+        },
+        {
+          "kind": "table_cell",
+          "table": "Table 5:",
+          "text": "✓",
+          "point": [
+            471,
+            397
+          ],
+          "page": 8
+        }
+      ]
+    }
+  ]
+}

@@ -6,6 +6,10 @@ ProofMargin is a local research reading workspace. It brings together a PDF read
 
 [简体中文](README.zh-CN.md) · [Architecture](docs/architecture.md) · [Research](docs/research.md) · [Evaluation](docs/evaluation.md)
 
+![ProofMargin showing the original PDF and the selected table cell](docs/demo.png)
+
+The screenshot uses the original two-page fixture below. See [deployment and upgrades](docs/deployment.md) for storage and backups.
+
 ## Run locally
 
 Use Python 3.11+, Node.js 22.13+, npm and a current version of Chrome.
@@ -21,7 +25,7 @@ python app.py
 Open [the workspace](http://127.0.0.1:8765). The interface is currently in Chinese. Create an original example PDF with:
 
 ```sh
-PYTHONPATH=tests python -c 'from pathlib import Path; from test_app import sample_pdf; Path("sample.pdf").write_bytes(sample_pdf())'
+PYTHONPATH=tests python -c 'from pathlib import Path; from test_app import sample_pdf; Path("sample.pdf").write_bytes(sample_pdf(table=True))'
 ```
 
 1. Import the sample. Select **4 Conclusion** to highlight its excerpt on page 2. Select highlighted experimental text in the page to return to its graph context.

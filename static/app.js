@@ -3,11 +3,17 @@ const get = id => document.getElementById(id);
 const kinds = ['Overview','Research Problem','Research Gap','Mechanism','Experiment','Discussion','Claim','Limitation','References','Hypothesis','Contribution','Equation','Section','Figure','Table'];
 const relations = ['supports','addresses','requires','contradicts','compares_with'];
 let paper, node, source, page = 1;
+let activeCell;
 const pdfViewer = import('/pdf-viewer.mjs').catch(() => null);
 let mathRenderer;
 let profiles = {};
 const conversations = new Map();
-function conversationKey(paperId, sourceId) { return paperId + '/' + sourceId; }
+function conversationKey(paperId, sourceId) {
+  return paperId + '/' + sourceId + (activeCell ? '/' + activeCell.row + '/' + activeCell.column : '');
+}
+function showScope() {
+  get('model-scope').textContent = activeCell ? '仅发送选中单元格 · ' + activeCell.text : '';
+}
 async function loadProfiles() {
   profiles = await api('model-profiles');
   describeProfile();
@@ -42,6 +48,9 @@ function updateConversation() {
     const item = bySource(id);
     select(node, item);
   }));
+  if (result && !result.citations?.length) {
+    citations.push(textElement('p', '回答未包含可核对的引文。'));
+  }
   if (result?.invalid_citations?.length) {
     const warning = document.createElement('p');
     warning.textContent = '模型引用了未发送的来源 ' + result.invalid_citations.join(', ');
@@ -114,17 +123,24 @@ function showPage(number) {
     button(item.text.slice(0, 150), () => selectPassage(item.id))));
   pdfViewer.then(viewer => {
     if (viewer && paper.id === activePaper && page === currentPage) {
-      viewer.show(url.split('#')[0], page, passages, source?.id, selectPassage);
+      const cell = activeCell && source?.page === page ? [{id: 'active-cell', pdf_bbox: activeCell.pdf_bbox, overlay: true}] : [];
+      viewer.show(url.split('#')[0], page, [...passages, ...cell], cell.length ? cell[0].id : source?.id, selectPassage);
     }
   });
 }
 function select(next, excerpt) {
   node = next;
-  source = excerpt ?? (node && bySource(node.sources[0]));
+  activeCell = undefined;
+  showScope();
+  source = excerpt ?? (node?.kind === 'Table' ? node.sources.map(bySource).find(s => s?.rows) : undefined)
+    ?? (node && bySource(node.sources[0]));
   get('node-detail').textContent = node?.detail || '';
   get('excerpt').textContent = source ? source.text : '此节点没有证据';
-  get('location').textContent = source ? sourceLocation(source) : '';
+  get('excerpt').hidden = !!source?.rows;
+  get('location').textContent = source ? sourceLocation(source) +
+    (source.type === 'pdf_equation' ? ' · PDF 公式片段，符号和顺序请核对原图' : '') : '';
   showFormula(source);
+  showTable(source);
   get('explain').querySelectorAll('input[type=checkbox]').forEach(input => {
     if (input.required || input.name === 'pageConsent') input.checked = false;
   });
@@ -134,8 +150,13 @@ function select(next, excerpt) {
   get('edit').hidden = get('edge').hidden = !node;
   get('new-node').hidden = !source;
   if (source?.page) showPage(source.page);
-  get('evidence').replaceChildren(...(node?.sources || []).map(id =>
-    button(sourceLocation(bySource(id)), () => select(node, bySource(id)))));
+  get('evidence').replaceChildren(...(node?.sources || []).map(id => {
+    const item = bySource(id);
+    const title = item.rows ? '表格区域' : node.kind === 'Table' ? '表题' : item.section;
+    const choice = button(title + ' · ' + sourceLocation(item), () => select(node, item));
+    choice.setAttribute('aria-pressed', String(item.id === source?.id));
+    return choice;
+  }));
   if (node) {
     get('edit').elements.label.value = node.label;
     get('edit').elements.kind.value = node.kind;
@@ -143,13 +164,60 @@ function select(next, excerpt) {
     get('edge').querySelector('button').disabled = paper.nodes.length < 2;
   }
   for (const item of get('graph').children) item.setAttribute('aria-pressed', String(item.dataset.id === node?.id));
+  const link = new URL(location.href);
+  link.searchParams.set('paper', paper.id);
+  if (source) link.searchParams.set('source', source.id);
+  else link.searchParams.delete('source');
+  history.replaceState(null, '', link);
   document.dispatchEvent(new Event('node-selected'));
+}
+function showTable(excerpt) {
+  const container = get('table-evidence');
+  container.hidden = !excerpt?.rows;
+  container.replaceChildren();
+  if (!excerpt?.rows) return;
+  const table = document.createElement('table');
+  const caption = document.createElement('caption');
+  caption.textContent = '表格候选 · 点击数值定位，分组和表头请对照原图';
+  table.append(caption);
+  const body = table.createTBody();
+  const picks = [];
+  excerpt.rows.forEach((cells, rowNumber) => {
+    const row = body.insertRow();
+    cells.forEach((cell, colNumber) => {
+      const pick = button(cell.text, () => {
+        const same = activeCell?.row === rowNumber && activeCell?.column === colNumber;
+        activeCell = same ? undefined : {...cell, row: rowNumber, column: colNumber};
+        for (const option of picks) option.setAttribute('aria-pressed', String(option === pick && !same));
+        showScope();
+        updateConversation();
+        get('explain').querySelector('input[required]').checked = false;
+        showPage(excerpt.page);
+      });
+      pick.setAttribute('aria-pressed', 'false');
+      picks.push(pick);
+      row.insertCell().append(pick);
+    });
+  });
+  container.append(table);
 }
 function render(next, selection, excerpt) {
   paper = next;
   get('title').textContent = paper.title;
+  for (const item of get('library').children) {
+    if (item.dataset.paper === paper.id) item.setAttribute('aria-current', 'true');
+    else item.removeAttribute('aria-current');
+  }
   get('welcome').hidden = true;
   get('reader').hidden = get('workspace').hidden = false;
+  get('reprocess').hidden = paper.parser_version >= 4;
+  get('reference-panel').hidden = !paper.references?.length;
+  get('reference-list').replaceChildren(...(paper.references || []).map(item =>
+    button('[' + item.number + '] ' + item.title, () => {
+      const location = bySource(item.source);
+      const referenceNode = paper.nodes.find(candidate => candidate.kind === 'References' && candidate.sources.includes(item.source));
+      select(referenceNode, location);
+    })));
   get('tex-files').replaceChildren(...(paper.source_files || []).map(file => {
     const block = document.createElement('details');
     const title = document.createElement('summary');
@@ -181,15 +249,31 @@ function render(next, selection, excerpt) {
   showPage(1);
   requestAnimationFrame(drawGraph);
   document.dispatchEvent(new Event('paper-rendered'));
-  select(paper.nodes.find(item => item.id === selection) || paper.nodes[0], bySource(excerpt));
+  const selectedSource = bySource(excerpt);
+  const active = paper.nodes.find(item => item.id === selection) ||
+    (selectedSource && paper.nodes.find(item => item.sources.includes(selectedSource.id)));
+  select(active || (!selectedSource ? paper.nodes[0] : undefined), selectedSource);
 }
-async function library(id) {
-  const papers = await api('papers');
-  get('library').replaceChildren(...papers.map(item => button(item.title, async () => {
-    render(await api('papers/' + item.id));
-    get('status').textContent = '';
-  })));
-  if (id || papers.length) render(await api('papers/' + (id || papers[0].id)));
+let libraryItems = [];
+function showLibrary() {
+  const query = get('library-filter').value.trim().toLocaleLowerCase();
+  get('library').replaceChildren(...libraryItems.filter(item =>
+    item.title.toLocaleLowerCase().includes(query)).map(item => {
+      const entry = button(item.title, async () => {
+        render(await api('papers/' + item.id));
+        get('status').textContent = '';
+      });
+      entry.dataset.paper = item.id;
+      if (paper?.id === item.id) entry.setAttribute('aria-current', 'true');
+      return entry;
+    }));
+}
+get('library-filter').oninput = showLibrary;
+async function library(id, excerpt) {
+  libraryItems = await api('papers');
+  showLibrary();
+  const chosen = libraryItems.find(item => item.id === id) || libraryItems[0];
+  if (chosen) render(await api('papers/' + chosen.id), undefined, chosen.id === id ? excerpt : undefined);
 }
 function form(id, action) {
   get(id).onsubmit = guarded(event => action(Object.fromEntries(new FormData(event.currentTarget))));
@@ -241,6 +325,14 @@ function drawGraph() {
 }
 new ResizeObserver(drawGraph).observe(get('graph-map'));
 options(get('edge').elements.relation, relations.map(rel => [rel, rel]));
+get('reprocess').onclick = guarded(async () => {
+  const id = paper.id;
+  const summary = await api('reprocess', {paper: id});
+  const revised = await api('papers/' + id);
+  if (paper.id === id) render(revised, node?.id, source?.id);
+  get('status').textContent = '解析已更新 · 新增 ' + summary.new_sources + ' 个证据、' +
+    summary.new_nodes + ' 个候选节点';
+});
 get('prev').onclick = () => showPage(page - 1);
 get('next').onclick = () => showPage(page + 1);
 get('settings').onclick = guarded(async () => {
@@ -315,6 +407,7 @@ form('explain', async fields => {
   const excerpt = source;
   const paperId = paper.id;
   const key = conversationKey(paperId, excerpt.id);
+  const cell = activeCell ? {row: activeCell.row, column: activeCell.column} : undefined;
   const previous = conversations.get(key) || [];
   const history = fields.follow ? previous.slice(-3).flatMap(turn => [
     {role: 'user', content: turn.question.slice(0, 1600)},
@@ -328,12 +421,12 @@ form('explain', async fields => {
   }
   get('status').textContent = '正在等待模型…';
   const result = await api('explain', {task: fields.task, question: fields.question,
-    paper: paperId, node: node?.id, source: excerpt.id, consent: true,
+    paper: paperId, node: node?.id, source: excerpt.id, consent: true, cell,
     page_consent: !!fields.pageConsent, use_cache: !!fields.useCache, history, image});
   conversations.set(key, [...(conversations.get(key) || []), {question: fields.question,
     task: fields.task, result}].slice(-8));
   if (conversations.size > 32) conversations.delete(conversations.keys().next().value);
-  if (paper.id === paperId && source?.id === excerpt.id) {
+  if (paper.id === paperId && source?.id === excerpt.id && conversationKey(paperId, excerpt.id) === key) {
     updateConversation();
     document.querySelector('#explain input[required]').checked = false;
     get('explain').elements.pageConsent.checked = false;
@@ -341,5 +434,6 @@ form('explain', async fields => {
   get('status').textContent = result.cached ? '已读取会话缓存' : '模型请求已完成';
 });
 guarded(async () => {
-  await Promise.all([library(), loadProfiles()]);
+  const params = new URLSearchParams(location.search);
+  await Promise.all([library(params.get('paper'), params.get('source')), loadProfiles()]);
 })();

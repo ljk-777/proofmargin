@@ -33,7 +33,7 @@ function jumpTo(id) {
   if (!excerpt) return;
   const related = paper.nodes.find(n => n.sources.includes(id));
   select(related, excerpt);
-  get('excerpt').scrollIntoView({block: 'nearest'});
+  get(excerpt.rows ? 'table-evidence' : 'excerpt').scrollIntoView({block: 'nearest'});
 }
 function claimReview() {
   const rows = paper.claim_matrix || [];

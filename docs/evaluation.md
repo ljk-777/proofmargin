@@ -23,3 +23,30 @@ The CVF Depth Anything download timed out before completion. The partial file fa
 The current parser detects vertical text as well as horizontal text. Repeating DAgger on the same checksum yielded 9 pages, 253 blocks, 8 candidate headings, 0 candidate semantic edges and 0.338 seconds. The changed block count reflects layout grouping. Existing stored evidence is preserved by duplicate import.
 
 The integration suite now covers rotated coordinate equivalence, LaTeX file-and-line provenance, model HTTP payloads with a local fake provider, missing citation flags, response reuse, claim review persistence, and evidence-linked comparison rows when settings differ. A Chrome session verified the candidate node jumps to page two and a click on the painted PDF resolves the experiment excerpt.
+
+## Four-paper acceptance subset
+
+The versioned [corpus manifest](../evaluation/corpus.json) lists immutable checksums, publisher links, physical page numbers, and manually marked point anchors for samples in CV, RL, multimodal learning and robotics. Download each publisher PDF to a separate directory named using its `id` and run:
+
+```sh
+python -m scripts.evaluate_corpus /path/to/corpus --strict
+```
+
+The candidate run found the correct page counts for four papers, eight sampled headings on their annotated pages, four sampled table cells with the correct values at their marked points, a paragraph value with the correct anchor, and two sampled RL equation regions. Parsing took roughly 0.4 to 2 seconds per paper on the development Mac. The sample is curated and small and does not estimate full-document precision or recall.
+
+Observed failures guided this release. The early heading whitelist mistook table headers for method sections. The original table parser missed a caption grouped with a preceding row and returned glyph IDs for ZapfDingbats check marks. The current benchmark includes regressions for both. Remaining errors include missing non-ruled or raster tables, multi-line table headers reconstructed as separate rows, and unresolved glyphs inside PDF equations. SAC Eq. (2) still contains an unresolved glyph and displaced script. The check evaluates region and selected text fragment, not equivalence of the mathematical formula. The TeX fixture separately verifies equation file, line and text fidelity.
+
+Published articles remain with their publishers. The corpus refers to the [PMLR publication agreement](https://proceedings.mlr.press/pmlr-license-agreement.html), and does not redistribute the PDFs.
+
+### Live local model check
+
+Launch the app and configure a text model on loopback. Run `python -m scripts.evaluate_model /path/to/clip.pdf`. This reports numeric substring accuracy, citation detection, usage, latency and cache behavior on the annotated CLIP cell. It intentionally reports whole-table failures instead of discarding runs.
+
+| CPU model | Whole table | Exact value from one cell | Detected citations |
+| --- | --- | --- | --- |
+| SmolLM2 135M Q4_K_M | Failed | Failed | 0 / 2 |
+| Qwen2.5 0.5B Instruct Q4_K_M | Failed | Correct number, described incorrectly as a column | 0 / 2 |
+
+The first SmolLM2 run on an earlier full-table prompt returned the value for another row. Qwen2.5 selected the preceding column in the full-table run. The UI exposes the literal value separately, can send only the selected cell, and states when the model supplied no checkable citation. Citation syntax checks and synthetic integration tests do not establish whether a model claim follows from an exact quote.
+
+The two CPU profiles used llama.cpp b12774 with zero GPU layers and temperature zero. Model weights are not in the repo. Real arXiv download was verified with DAgger v3 including the source archive, one TeX file and four formula candidates. Zotero and vision are exercised with isolated protocol tests; a specific user's Zotero library and a real vision model are outside this run.

@@ -62,7 +62,7 @@ async function show(url, pageNumber, sources, selected, select) {
       const [left, top, right, bottom] = source.pdf_bbox || source.bbox;
       const [x0, y0] = viewport.convertToViewportPoint(left, top);
       const [x1, y1] = viewport.convertToViewportPoint(right, bottom);
-      return {id: source.id, x: Math.min(x0, x1), y: Math.min(y0, y1),
+      return {id: source.id, overlay: source.overlay, x: Math.min(x0, x1), y: Math.min(y0, y1),
         w: Math.abs(x1 - x0), h: Math.abs(y1 - y0)};
     });
     draw(visibleRegions, selected);
@@ -80,7 +80,7 @@ canvas.addEventListener('click', event => {
   const bounds = canvas.getBoundingClientRect();
   const x = (event.clientX - bounds.left) * canvas.width / bounds.width;
   const y = (event.clientY - bounds.top) * canvas.height / bounds.height;
-  const region = visibleRegions.filter(r => x >= r.x && x <= r.x + r.w &&
+  const region = visibleRegions.filter(r => !r.overlay && x >= r.x && x <= r.x + r.w &&
     y >= r.y && y <= r.y + r.h).sort((a, b) => a.w * a.h - b.w * b.h)[0];
   if (region) onSelect(region.id);
 });

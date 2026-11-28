@@ -1,3 +1,4 @@
+import base64
 import json
 import tempfile
 import threading
@@ -10,7 +11,7 @@ from unittest.mock import patch
 import app
 
 
-def sample_pdf(variant="Error declined from 10 to 8.", rotation=0):
+def sample_pdf(variant="Error declined from 10 to 8.", rotation=0, table=False):
     """Original two-page synthetic paper with a known citation on page two."""
     texts = [
         'BT /F1 16 Tf 50 730 Td (1 Introduction) Tj 0 -20 Td (Does calibration reduce error?) Tj ET '
@@ -18,6 +19,14 @@ def sample_pdf(variant="Error declined from 10 to 8.", rotation=0):
         f'BT /F1 16 Tf 50 730 Td (3 Results) Tj 0 -20 Td ({variant}) Tj ET '
         'BT /F1 16 Tf 50 620 Td (4 Conclusion) Tj 0 -20 Td (The calibration reduced measured error.) Tj ET',
     ]
+    if table:
+        texts[1] += (
+            ' BT /F1 14 Tf 50 515 Td (Table 1: Results by split.) Tj ET '
+            '50 482 m 330 482 l S 50 456 m 330 456 l S 50 400 m 330 400 l S '
+            'BT /F1 12 Tf 60 467 Td (Split) Tj 90 0 Td (Baseline) Tj 105 0 Td (Ours) Tj ET '
+            'BT /F1 12 Tf 60 437 Td (Validation) Tj 90 0 Td (10.0) Tj 105 0 Td (8.0) Tj ET '
+            'BT /F1 12 Tf 60 413 Td (Test) Tj 90 0 Td (11.0) Tj 105 0 Td (9.0) Tj ET'
+        )
     objects = [
         '<< /Type /Catalog /Pages 2 0 R >>',
         '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
@@ -91,7 +100,8 @@ class WorkspaceTest(unittest.TestCase):
             error.exception.close()
             adapter.assert_not_called()
             self.assertEqual(self.request('explain', {**body, 'consent': True})['answer'], 'Example')
-            self.assertEqual(adapter.call_args.kwargs['sources'], [source])
+            self.assertEqual(adapter.call_args.kwargs['sources'],
+                             [{key: source[key] for key in ('id', 'page', 'section', 'text')}])
 
     def test_workspace_evidence_and_incremental_comparison(self):
         first_pdf = sample_pdf()
@@ -198,6 +208,17 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(received[0][2]['max_completion_tokens'], 300)
         content = json.loads(received[0][2]['messages'][-1]['content'])
         self.assertEqual([s['id'] for s in content['excerpts']], ['p1-b1'])
+        self.request('config', {'base': root, 'key': '', 'model': 'v', 'limit': 128, 'task': 'vision'})
+        pixel = base64.b64encode(bytes.fromhex(
+            '89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c02'
+            '0000000b4944415478da6364f80f00010501012718e3660000000049454e44ae426082')).decode()
+        vision = {**question, 'task': 'vision', 'image': 'data:image/png;base64,' + pixel}
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('explain', vision)
+        error.exception.close()
+        self.assertEqual(len(received), 1)
+        self.request('explain', {**vision, 'page_consent': True})
+        self.assertEqual(received[-1][2]['messages'][-1]['content'][-1]['type'], 'image_url')
 
     def test_graph_drafts_require_exact_quotes_and_preserve_existing_edits(self):
         ident = self.request('upload', sample_pdf())['id']
@@ -257,6 +278,35 @@ class WorkspaceTest(unittest.TestCase):
         document = self.request('code-link', {**body, 'url': permalink})
         self.assertEqual(document['code_links'][0]['node'], 'p1-b1')
         self.assertEqual(document['code_links'][0]['url'], permalink)
+
+    def test_table_coordinates_and_refresh_preserve_legacy_anchors(self):
+        ident = self.request('upload', sample_pdf(table=True))['id']
+        initial = self.request(f'papers/{ident}')
+        table = next(source for source in initial['sources'] if source.get('type') == 'table')
+        value = next(cell for row in table['rows'] for cell in row if cell['text'] == '8.0')
+        self.assertTrue(value['pdf_bbox'][0] <= 259 <= value['pdf_bbox'][2])
+        self.assertEqual(table['page'], 2)
+        self.request('config', {'base': 'https://example.test/v1', 'key': '', 'model': 'test', 'limit': 128})
+        with patch.object(app, 'explain', return_value={'answer': '8.0'}) as adapter:
+            self.request('explain', {'paper': ident, 'source': table['id'], 'question': 'Which value?',
+                                     'cell': {'row': 1, 'column': 2}, 'consent': True})
+            sent = adapter.call_args.kwargs['sources'][0]
+            self.assertEqual(sent['text'], '8.0')
+            self.assertNotIn('rows', sent)
+        self.request('edit', {'paper': ident, 'node': 'p1-b1', 'label': 'Old edited heading', 'kind': 'Overview'})
+        with app.connect() as db:
+            old = json.loads(db.execute('SELECT doc FROM papers WHERE id=?', (ident,)).fetchone()[0])
+            old.pop('parser_version')
+            old['sources'] = [s for s in old['sources'] if s['id'] != table['id']]
+            for node in old['nodes']:
+                node['sources'] = [s for s in node['sources'] if s != table['id']]
+            db.execute('UPDATE papers SET doc=? WHERE id=?', (json.dumps(old), ident))
+        refreshed = self.request('reprocess', {'paper': ident})
+        updated = self.request(f'papers/{ident}')
+        self.assertEqual(refreshed['new_sources'], 1)
+        self.assertEqual(updated['nodes'][0]['label'], 'Old edited heading')
+        self.assertIn(table['id'], next(n for n in updated['nodes'] if n['kind'] == 'Table')['sources'])
+        self.assertTrue(self.request('reprocess', {'paper': ident})['up_to_date'])
 
     def test_reject_cross_origin_style_write_and_non_pdf(self):
         with self.assertRaises(urllib.error.HTTPError) as error:

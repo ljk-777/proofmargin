@@ -16,3 +16,11 @@ Introduced a local PDF library with text provenance, editable candidate graphs, 
 - Model-assisted argument, experiment and cross-paper drafts with selected excerpt previews and verifiable quotes.
 - Explicit import of draft candidates, with edit preservation.
 - Read-only local Zotero attachment import and GitHub code permalinks for paper nodes.
+
+## 1.0.0-rc.1
+
+- Detect ruled table and numbered equation regions, with original PDF coordinates.
+- Select numerical table cells individually and use only the selected cell for a model request.
+- Reprocess older PDFs while preserving graph edits and research anchors.
+- Export workspace evidence links that reopen the corresponding reader location.
+- Added a checksummed research corpus, CPU model evaluation and candidate release workflow.

@@ -21,6 +21,7 @@ from latex_source import ARCHIVE_LIMIT, attach_source, tex_archive
 import suggestions
 from research import field
 from ecosystem import zotero_search, zotero_attachments, zotero_pdf, save_code_link
+from revisions import PARSER_VERSION, merge_layout
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent
@@ -105,7 +106,7 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     project = get_workspace(db, match[1])
                     if match[2]:
-                        content, mime = export_workspace(project, match[2])
+                        content, mime = export_workspace(project, match[2], f'http://{self.headers.get("Host")}')
                         return self.send(200, content.encode(), mime, f'proofmargin.{match[2]}')
                     return self.send(200, project)
                 except ValueError:
@@ -260,6 +261,8 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError, EOFError, tarfile.TarError):
                 raise ValueError('The source archive could not be read.') from None
             return self.import_latex(body['paper'], files, skip_unusable=True)
+        if self.path == '/api/reprocess':
+            return self.reprocess(body['paper'])
         if self.path == '/api/explain':
             return self.explain_document(body)
         with connect() as db:
@@ -317,6 +320,24 @@ class Handler(BaseHTTPRequestHandler):
             return paper
 
 
+    def reprocess(self, ident):
+        with connect() as db:
+            row = db.execute('SELECT title,doc,pdf FROM papers WHERE id=?', (ident,)).fetchone()
+            if not row:
+                raise ValueError('Paper not found.')
+        original = json.loads(row[1])
+        if original.get('parser_version') == PARSER_VERSION:
+            return {'new_sources': 0, 'new_nodes': 0, 'up_to_date': True}
+        fresh = inspect_pdf(row[2], row[0])
+        with connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            paper = json.loads(db.execute('SELECT doc FROM papers WHERE id=?', (ident,)).fetchone()[0])
+            if paper.get('parser_version') == PARSER_VERSION:
+                return {'new_sources': 0, 'new_nodes': 0, 'up_to_date': True}
+            summary = merge_layout(paper, fresh)
+            db.execute('UPDATE papers SET doc=? WHERE id=?', (json.dumps(paper), ident))
+            return summary
+
     def explain_document(self, body):
         task = body.get('task', 'text')
         profile = CONFIG.get(task)
@@ -331,10 +352,23 @@ class Handler(BaseHTTPRequestHandler):
             paper = json.loads(row[0])
         requested = body['source']
         node = next((n for n in paper['nodes'] if n['id'] == body.get('node')), None)
-        sources = [{**s, 'text': s['text'][:6000]} for s in paper['sources']
-                   if s['id'] == requested and (node is None or requested in node['sources'])]
-        if not sources:
+        source = next((s for s in paper['sources']
+                       if s['id'] == requested and (node is None or requested in node['sources'])), None)
+        if not source:
             raise ValueError('Select a source excerpt.')
+        excerpt = {key: source[key] for key in ('id', 'page', 'section', 'file', 'line', 'end_line') if key in source}
+        excerpt['text'] = source['text'][:6000]
+        if body.get('cell') is not None:
+            ref = body['cell']
+            if not isinstance(ref, dict) or not all(type(ref.get(key)) is int for key in ('row', 'column')):
+                raise ValueError('Choose a valid table cell.')
+            row, column = ref['row'], ref['column']
+            rows = source.get('rows', [])
+            if not 0 <= row < len(rows) or not 0 <= column < len(rows[row]):
+                raise ValueError('Choose a valid table cell.')
+            excerpt['text'] = rows[row][column]['text']
+            excerpt['table_cell'] = {'row': row + 1, 'column': column + 1}
+        sources = [excerpt]
         history = body.get('history', [])
         if not isinstance(history, list) or len(history) > 6 or any(
             not isinstance(item, dict) or item.get('role') not in ('user', 'assistant') or
