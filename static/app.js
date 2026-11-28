@@ -171,13 +171,15 @@ function select(next, excerpt) {
   activeCell = undefined;
   showScope();
   showQuestionPresets(node?.kind);
-  source = excerpt ?? (node?.kind === 'Table' ? node.sources.map(bySource).find(s => s?.rows) : undefined)
+  source = excerpt ?? (node?.kind === 'Table' || node?.kind === 'Figure'
+    ? node.sources.map(bySource).find(s => s?.rows || s?.type === 'figure_region') : undefined)
     ?? (node && bySource(node.sources[0]));
   get('node-detail').textContent = node?.detail || '';
   get('excerpt').textContent = source ? source.text : '此节点没有证据';
   get('excerpt').hidden = !!source?.rows;
   get('location').textContent = source ? sourceLocation(source) +
-    (source.type === 'pdf_equation' ? ' · PDF 公式片段，符号和顺序请核对原图' : '') : '';
+    (source.type === 'pdf_equation' ? ' · PDF 公式片段，符号和顺序请核对原图' :
+      source.type === 'ocr' ? ' · OCR 转写，请核对原图' : '') : '';
   showFormula(source);
   showTable(source);
   get('explain').querySelectorAll('input[type=checkbox]').forEach(input => {
@@ -191,7 +193,8 @@ function select(next, excerpt) {
   if (source?.page) showPage(source.page);
   get('evidence').replaceChildren(...(node?.sources || []).map(id => {
     const item = bySource(id);
-    const title = item.rows ? '表格区域' : node.kind === 'Table' ? '表题' : item.section;
+    const title = item.rows ? '表格区域' : item.type === 'figure_region' ? '图像区域' :
+      node.kind === 'Table' ? '表题' : node.kind === 'Figure' ? '图题' : item.section;
     const choice = button(title + ' · ' + sourceLocation(item), () => select(node, item));
     choice.setAttribute('aria-pressed', String(item.id === source?.id));
     return choice;
@@ -203,6 +206,10 @@ function select(next, excerpt) {
     options(get('edge').elements.target, paper.nodes.filter(item => item !== node).map(item => [item.id, item.label]));
     get('edge').querySelector('button').disabled = paper.nodes.length < 2;
   }
+  get('inline-references').replaceChildren(...(source?.reference_indices || []).map(index => {
+    const reference = paper.references[index];
+    return button('引文 · ' + reference.label, () => selectReference(reference));
+  }));
   for (const item of get('graph').children) item.setAttribute('aria-pressed', String(item.dataset.id === node?.id));
   const link = new URL(location.href);
   link.searchParams.set('paper', paper.id);
@@ -245,6 +252,12 @@ function showTable(excerpt) {
   });
   container.append(table);
 }
+function selectReference(reference) {
+  const location = bySource(reference.source);
+  const related = paper.nodes.find(candidate => candidate.kind === 'References' &&
+    candidate.sources.includes(reference.source));
+  select(related, location);
+}
 function render(next, selection, excerpt) {
   paper = next;
   get('title').textContent = paper.title;
@@ -254,14 +267,11 @@ function render(next, selection, excerpt) {
   }
   get('welcome').hidden = true;
   get('reader').hidden = get('workspace').hidden = false;
-  get('reprocess').hidden = paper.parser_version >= 4;
+  get('reprocess').hidden = paper.layout_update_available === false ||
+    (paper.layout_update_available === undefined && paper.parser_version >= 6);
   get('reference-panel').hidden = !paper.references?.length;
   get('reference-list').replaceChildren(...(paper.references || []).map(item =>
-    button('[' + item.number + '] ' + item.title, () => {
-      const location = bySource(item.source);
-      const referenceNode = paper.nodes.find(candidate => candidate.kind === 'References' && candidate.sources.includes(item.source));
-      select(referenceNode, location);
-    })));
+    button((item.label || '[' + item.number + ']') + ' · ' + item.title, () => selectReference(item))));
   get('tex-files').replaceChildren(...(paper.source_files || []).map(file => {
     const block = document.createElement('details');
     const title = document.createElement('summary');
@@ -412,7 +422,11 @@ get('remove-profile').onclick = guarded(async () => {
   await loadProfiles();
   describeSettings();
 });
-get('explain').elements.task.onchange = describeProfile;
+get('explain').elements.task.onchange = () => {
+  get('explain').querySelector('input[required]').checked = false;
+  get('explain').elements.pageConsent.checked = false;
+  describeProfile();
+};
 get('cancel').onclick = () => get('dialog').close();
 get('file').onchange = guarded(async event => {
   const file = event.target.files[0];

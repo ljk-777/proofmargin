@@ -1,6 +1,7 @@
 """Single-user local HTTP application."""
 import base64
 import binascii
+import hashlib
 import json
 import os
 import re
@@ -40,6 +41,13 @@ def connect():
         schema(db)
         suggestions.schema(db)
         yield db
+
+
+def layout_update_available(paper):
+    return paper.get('parser_version') != PARSER_VERSION or (
+        os.getenv('PROOFMARGIN_OCR') == 'macos' and
+        bool(paper.get('empty_pages')) and not paper.get('ocr_attempted')
+    )
 
 
 class ArxivRedirect(urllib.request.HTTPRedirectHandler):
@@ -130,6 +138,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(200, row[1], 'application/pdf')
                     paper = json.loads(row[0])
                     paper['claim_matrix'] = claim_matrix(db, paper)
+                    paper['layout_update_available'] = layout_update_available(paper)
                     return self.send(200, paper)
         self.send(404, {'error': 'Not found.'})
 
@@ -157,22 +166,29 @@ class Handler(BaseHTTPRequestHandler):
     def import_pdf(self, raw, title, zotero=None):
         if not raw.startswith(b'%PDF-') or len(raw) > LIMIT:
             raise ValueError('Expected a PDF up to 25 MiB.')
-        try:
-            paper = inspect_pdf(raw, unquote(title)[:250])
-        except ValueError:
-            raise
-        except Exception:
-            raise ValueError('PDF could not be parsed.') from None
+        ident = hashlib.sha256(raw).hexdigest()
         with connect() as db:
-            db.execute('INSERT OR IGNORE INTO papers VALUES (?,?,?,?)',
-                       (paper['id'], paper['title'], json.dumps(paper), raw))
-            if zotero:
-                existing = json.loads(db.execute('SELECT doc FROM papers WHERE id=?', (paper['id'],)).fetchone()[0])
-                links = existing.setdefault('zotero', [])
-                if zotero not in links:
+            existing = db.execute('SELECT 1 FROM papers WHERE id=?', (ident,)).fetchone()
+        if not existing:
+            try:
+                paper = inspect_pdf(raw, unquote(title)[:250])
+            except ValueError:
+                raise
+            except Exception:
+                raise ValueError('PDF could not be parsed.') from None
+            with connect() as db:
+                db.execute('INSERT OR IGNORE INTO papers VALUES (?,?,?,?)',
+                           (ident, paper['title'], json.dumps(paper), raw))
+        if zotero:
+            with connect() as db:
+                db.execute('BEGIN IMMEDIATE')
+                paper = json.loads(db.execute('SELECT doc FROM papers WHERE id=?', (ident,)).fetchone()[0])
+                links = paper.setdefault('zotero', [])
+                identity = (zotero['item'], zotero['attachment'])
+                if not any((link['item'], link['attachment']) == identity for link in links):
                     links.append(zotero)
-                    db.execute('UPDATE papers SET doc=? WHERE id=?', (json.dumps(existing), paper['id']))
-        return {'id': paper['id']}
+                    db.execute('UPDATE papers SET doc=? WHERE id=?', (json.dumps(paper), ident))
+        return {'id': ident}
 
     def import_latex(self, paper_id, files, skip_unusable=False):
         with connect() as db:
@@ -341,13 +357,13 @@ class Handler(BaseHTTPRequestHandler):
             if not row:
                 raise ValueError('Paper not found.')
         original = json.loads(row[1])
-        if original.get('parser_version') == PARSER_VERSION:
+        if not layout_update_available(original):
             return {'new_sources': 0, 'new_nodes': 0, 'up_to_date': True}
         fresh = inspect_pdf(row[2], row[0])
         with connect() as db:
             db.execute('BEGIN IMMEDIATE')
             paper = json.loads(db.execute('SELECT doc FROM papers WHERE id=?', (ident,)).fetchone()[0])
-            if paper.get('parser_version') == PARSER_VERSION:
+            if not layout_update_available(paper):
                 return {'new_sources': 0, 'new_nodes': 0, 'up_to_date': True}
             summary = merge_layout(paper, fresh)
             db.execute('UPDATE papers SET doc=? WHERE id=?', (json.dumps(paper), ident))
@@ -371,7 +387,7 @@ class Handler(BaseHTTPRequestHandler):
                        if s['id'] == requested and (node is None or requested in node['sources'])), None)
         if not source:
             raise ValueError('Select a source excerpt.')
-        excerpt = {key: source[key] for key in ('id', 'page', 'section', 'file', 'line', 'end_line') if key in source}
+        excerpt = {key: source[key] for key in ('id', 'type', 'page', 'section', 'file', 'line', 'end_line') if key in source}
         excerpt['text'] = source['text'][:6000]
         if body.get('cell') is not None:
             ref = body['cell']

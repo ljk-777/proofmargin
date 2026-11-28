@@ -9,9 +9,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 import app
+from bibliography import extract_references, link_citations
+from engine import inspect_pdf
 
 
-def sample_pdf(variant="Error declined from 10 to 8.", rotation=0, table=False):
+def sample_pdf(variant="Error declined from 10 to 8.", rotation=0, table=False, blank=False):
     """Original two-page synthetic paper with a known citation on page two."""
     texts = [
         'BT /F1 16 Tf 50 730 Td (1 Introduction) Tj 0 -20 Td (Does calibration reduce error?) Tj ET '
@@ -27,6 +29,8 @@ def sample_pdf(variant="Error declined from 10 to 8.", rotation=0, table=False):
             'BT /F1 12 Tf 60 437 Td (Validation) Tj 90 0 Td (10.0) Tj 105 0 Td (8.0) Tj ET '
             'BT /F1 12 Tf 60 413 Td (Test) Tj 90 0 Td (11.0) Tj 105 0 Td (9.0) Tj ET'
         )
+    if blank:
+        texts = ['q Q', 'q Q']
     objects = [
         '<< /Type /Catalog /Pages 2 0 R >>',
         '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
@@ -46,6 +50,36 @@ def sample_pdf(variant="Error declined from 10 to 8.", rotation=0, table=False):
         out.extend(f'{offset:010d} 00000 n \n'.encode())
     out.extend(f'trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n'.encode())
     return bytes(out)
+
+
+class BibliographyTest(unittest.TestCase):
+    def test_links_only_unique_bibliographic_anchors(self):
+        sources = [
+            {'id': 'p1-b1', 'page': 1, 'section': 'Methods',
+             'text': 'We follow [12], [9], Lin et al., 2020 and Rao, 2021.'},
+            {'id': 'p2-b2', 'page': 2, 'section': '3 References', 'text': '[12] Jones. Publication title 2019.'},
+            {'id': 'p2-b3', 'page': 2, 'section': '3 References', 'text': 'Lin, A. Work title. 2020.'},
+            {'id': 'p2-b4', 'page': 2, 'section': '3 References', 'text': 'Rao, B. First work title. 2021.'},
+            {'id': 'p2-b5', 'page': 2, 'section': '3 References', 'text': 'Rao, B. Another work title. 2021.'},
+        ]
+        entries = extract_references(sources)
+        link_citations(sources, entries)
+        self.assertEqual([entries[index]['source'] for index in sources[0]['reference_indices']], ['p2-b2', 'p2-b3'])
+
+
+class ScanTest(unittest.TestCase):
+    def test_ocr_output_has_explicit_origin_and_pdf_coordinate(self):
+        raw = sample_pdf(blank=True)
+        with patch('engine.macos_ocr', return_value=[
+            {'number': 1, 'lines': [{'text': 'Recognized body', 'confidence': .89, 'rect': [.1, .7, .5, .8]}]},
+            {'number': 2, 'lines': []},
+        ]) as ocr:
+            document = inspect_pdf(raw, 'Scan')
+        ocr.assert_called_once_with(raw, [1, 2])
+        source = document['sources'][0]
+        self.assertEqual((source['id'], source['type'], source['page']), ('ocr-p1-1', 'ocr', 1))
+        self.assertEqual(source['pdf_bbox'], [61.2, .7 * 792, 306.0, .8 * 792])
+        self.assertEqual(document['ocr_attempted'], [1, 2])
 
 
 class WorkspaceTest(unittest.TestCase):

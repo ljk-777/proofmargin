@@ -54,3 +54,9 @@ The two CPU profiles used llama.cpp b12774 with zero GPU layers and temperature 
 ### Follow-up verification
 
 The local row-and-column lookup resolves the annotated CLIP cell as 76.2 without a model call. Ambiguous or missing labels yield an error and leave the choice to the reader. The optional evidence JSON mode was also evaluated against Qwen2.5 0.5B. It returned the correct fixture numbers (10 to 8) in analysis and submitted a mismatched quotation. The extractor rejected the quotation and displayed the answer as analysis without a verified citation. The browser regression script runs generated PDFs and TeX through independent data directories and tests lookup, rendering, reload of an evidence link, and cross-paper comparison.
+
+### Stable release checks
+
+The pinned corpus now includes 18 sampled evidence checks, in addition to the four page-count checks. The selected region around a robot-learning diagram on page 4 and the inline-to-reference link from page 8 to page 9 both passed. The local table lookup passed using the original CLIP column and row labels. Macro expansion, globally precise chapter order, mathematically equivalent PDF formula reconstruction and arbitrary merged-cell tables remain outside these measurements.
+
+The optional OCR path ran on a one-page image-only copy of the original calibration example. macOS Vision recognized 14 lines, including the known sentence about the observed change from 10 to 8, and its recognized line lay within the expected page area. The test suite also checks OCR provenance and coordinates on a mock, so the structural checks run on Linux without Swift. This is one scan, without an estimate of OCR accuracy across scientific PDFs.

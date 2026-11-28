@@ -15,11 +15,11 @@
 <div id="page-image" hidden><canvas id="page-canvas" aria-label="可点击的 PDF 页面"></canvas></div><iframe id="pdf" title="PDF 原文"></iframe><details id="latex-tools"><summary>LaTeX 源码</summary>
 <label class="upload">附加本地 .tex<input id="latex-file" type="file" accept=".tex,text/plain"></label>
 <form id="arxiv-source"><input name="url" type="url" placeholder="https://arxiv.org/abs/…" aria-label="源码对应的 arXiv 链接" required><button>获取源码</button></form>
-<div id="tex-files"></div></details><details id="reference-panel" hidden><summary>编号参考文献</summary><div id="reference-list"></div></details>
+<div id="tex-files"></div></details><details id="reference-panel" hidden><summary>参考文献</summary><div id="reference-list"></div></details>
 <details open><summary>当前页文本</summary><div id="passages"></div></details></div></section>
 <section id="workspace" hidden><h2>论文逻辑图</h2><p class="muted">候选关系需对照原文核验。</p><button id="graph-draft">提取论证草稿</button>
 <details open><summary>节点与关系</summary><div id="graph-map"><canvas id="graph-lines" aria-hidden="true"></canvas><div id="graph"></div></div><div id="edges"></div></details>
-<h2>原文证据</h2><p id="node-detail" class="muted"></p><div id="evidence"></div><p id="location"></p><div id="formula" hidden></div><div id="table-evidence" hidden></div>
+<h2>原文证据</h2><p id="node-detail" class="muted"></p><div id="evidence"></div><div id="inline-references"></div><p id="location"></p><div id="formula" hidden></div><div id="table-evidence" hidden></div>
 <details id="table-lookup-panel" hidden><summary>按行列定位</summary>
 <form id="table-lookup" class="row">
 <label>行名<input name="row_label" maxlength="160" required></label>

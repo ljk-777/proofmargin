@@ -1,6 +1,6 @@
 # ProofMargin
 
-理解论文如何论证、方法如何运作。ProofMargin 是运行在本机的科研阅读工作台。当前开发版支持阅读和标注 PDF、编辑论文逻辑图、核验结论与证据、解析附加的 LaTeX 公式、配置自己的模型，以及在研究空间对照多篇论文。
+理解论文如何论证、方法如何运作。ProofMargin 是运行在本机的科研阅读工作台。V1.0 支持阅读和标注 PDF、编辑论文逻辑图、核验结论与证据、解析附加的 LaTeX 公式、配置自己的模型，以及在研究空间对照多篇论文。
 
 [English](README.md) · [架构](docs/architecture.md) · [调研](docs/research.md) · [评测](docs/evaluation.md) · [贡献指南](CONTRIBUTING.md)
 
@@ -38,4 +38,4 @@ PYTHONPATH=tests python -c 'from pathlib import Path; from test_app import sampl
 
 应用仅监听本机回环地址。默认数据库为 `data/library.sqlite3`，内含原始 PDF 和本地研究记录。可通过 `PROOFMARGIN_DATA` 和 `PORT` 更改目录和端口。停机后可复制 SQLite 文件备份。模型密钥和会话缓存存于内存，重启后需要重新配置。安装依赖、从 arXiv 下载以及向远程模型提问时需要联网。
 
-当前 PDF 解析依赖文本层和章节规则。PDF 公式与图表节点是候选检测，LaTeX 的自定义宏、OCR、数值表格重建以及跨论文草稿的语义评测尚需完善。参阅 [评测记录](docs/evaluation.md) 了解已确认的失败方式。
+PDF 公式、图像区域与表格重建会标为候选证据，精确数学结构适合以 LaTeX 源码核对。macOS 可启用本地 OCR 读取扫描页。复杂合并表头、重叠列、公式字形与引用格式仍可能需要手工核对。参阅 [评测记录](docs/evaluation.md) 了解已确认的失败方式。

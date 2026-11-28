@@ -12,6 +12,8 @@ from pdfminer.pdfpage import PDFPage
 from layout_tables import extract_captioned_tables
 from layout_equations import extract_numbered_equations
 from revisions import PARSER_VERSION
+from bibliography import extract_references, link_citations
+from scan_ocr import macos_ocr
 
 HEADINGS = {
     'abstract': 'Overview', 'introduction': 'Research Problem',
@@ -20,8 +22,9 @@ HEADINGS = {
     'evaluation': 'Experiment', 'analysis': 'Discussion', 'related works': 'Research Gap',
     'introduction and motivating work': 'Research Problem', 'proposed method': 'Mechanism',
     'results': 'Experiment', 'discussion': 'Discussion', 'conclusion': 'Claim',
-    'conclusions': 'Claim', 'limitations': 'Limitation', 'references': 'References',
+    'conclusions': 'Claim', 'limitations': 'Limitation', 'references': 'References', 'bibliography': 'References',
     'theoretical analysis': 'Discussion', 'future work': 'Discussion',
+    'acknowledgements': 'Section', 'acknowledgments': 'Section', 'appendix': 'Section',
 }
 
 RELATIONS = ['supports', 'addresses', 'requires', 'contradicts', 'compares_with']
@@ -34,13 +37,17 @@ class ProvenanceAggregator(PDFPageAggregator):
         super().begin_page(page, ctm)
 
     def pdf_bbox(self, bbox):
-        a, b, c, d, e, f = self.page_transform
-        determinant = a * d - b * c
-        points = [((d * (x - e) - c * (y - f)) / determinant,
-                   (a * (y - f) - b * (x - e)) / determinant)
-                  for x in (bbox[0], bbox[2]) for y in (bbox[1], bbox[3])]
-        xs, ys = zip(*points)
-        return [min(xs), min(ys), max(xs), max(ys)]
+        return user_bounds(bbox, self.page_transform)
+
+
+def user_bounds(bbox, transform):
+    a, b, c, d, e, f = transform
+    determinant = a * d - b * c
+    points = [((d * (x - e) - c * (y - f)) / determinant,
+               (a * (y - f) - b * (x - e)) / determinant)
+              for x in (bbox[0], bbox[2]) for y in (bbox[1], bbox[3])]
+    xs, ys = zip(*points)
+    return [min(xs), min(ys), max(xs), max(ys)]
 
 
 def page_images(container):
@@ -101,7 +108,7 @@ def inspect_pdf(raw, title):
     section = 'Unclassified'
     current = None
     supplemental_sources = []
-    references = []
+    scans = {}
     resources = PDFResourceManager()
     device = ProvenanceAggregator(resources, laparams=LAParams(detect_vertical=True))
     interpreter = PDFPageInterpreter(resources, device)
@@ -112,6 +119,8 @@ def inspect_pdf(raw, title):
         interpreter.process_page(pdf_page)
         page = device.get_result()
         captioned_tables = []
+        captioned_figures = []
+        initial_count = len(paper['sources'])
         for box in page:
             if not isinstance(box, LTTextBox) or not (content := box.get_text().strip()):
                 continue
@@ -127,10 +136,6 @@ def inspect_pdf(raw, title):
             paper['sources'].append(source)
             if current:
                 current['sources'].append(source_id)
-                if current['kind'] == 'References' and current['id'] != source_id:
-                    references.extend({'source': source_id, 'page': number, 'number': hit[1], 'title': hit[2]}
-                                      for line in content.splitlines()
-                                      if (hit := re.match(r'^\[(\d{1,3})\]\s+(.{8,})', line)))
             match = artifact_kind(content)
             artifact_text = first
             caption = source
@@ -154,6 +159,10 @@ def inspect_pdf(raw, title):
                 paper['nodes'].append(artifact)
                 if match == 'Table':
                     captioned_tables.append((artifact, caption, caption['bbox']))
+                elif match == 'Figure':
+                    captioned_figures.append((artifact, caption))
+        if len(paper['sources']) == initial_count:
+            scans[number] = (page.width, page.height, device.page_transform)
         for index, (label, text, box) in enumerate(extract_numbered_equations(page), 1):
             ident = f'equation-p{number}-{index}'
             supplemental_sources.append({'id': ident, 'type': 'pdf_equation', 'page': number,
@@ -164,13 +173,54 @@ def inspect_pdf(raw, title):
         for artifact, table in extract_captioned_tables(page, captioned_tables, device.pdf_bbox):
             artifact['sources'].append(table['id'])
             supplemental_sources.append(table)
-        paper['image_regions'].extend(
-            {'page': number, 'pdf_bbox': device.pdf_bbox(image.bbox)}
-            for image in page_images(page))
+        images = [image.bbox for image in page_images(page) if image.width >= 18 and image.height >= 18]
+        paper['image_regions'].extend({'page': number, 'pdf_bbox': device.pdf_bbox(bounds)} for bounds in images)
+        matches = []
+        for index, (_, caption) in enumerate(captioned_figures):
+            left, bottom, right, top = caption['bbox']
+            for bounds in images:
+                x0, y0, x1, y1 = bounds
+                gap = max(bottom - y1, y0 - top)
+                overlap = min(right, x1) - max(left, x0)
+                if -5 <= gap <= 85 and overlap >= min(right - left, x1 - x0) * .7:
+                    matches.append((abs(gap) + (8 if y0 < bottom else 0), index, bounds))
+        used_captions, used_regions = set(), set()
+        for _, index, bounds in sorted(matches):
+            if index in used_captions or bounds in used_regions:
+                continue
+            used_captions.add(index)
+            used_regions.add(bounds)
+            artifact, caption = captioned_figures[index]
+            ident = 'figure-' + caption['id']
+            supplemental_sources.append({**caption, 'id': ident, 'type': 'figure_region',
+                                         'bbox': list(bounds), 'pdf_bbox': device.pdf_bbox(bounds)})
+            artifact['sources'].append(ident)
+    scanned = macos_ocr(raw, list(scans))
+    paper['empty_pages'] = list(scans)
+    paper['ocr_attempted'] = [result['number'] for result in scanned]
+    for result in scanned:
+        number = result['number']
+        width, height, transform = scans[number]
+        anchors = []
+        for index, line in enumerate(result['lines'][:180], 1):
+            x0, y0, x1, y1 = line['rect']
+            if not 0 <= x0 <= x1 <= 1 or not 0 <= y0 <= y1 <= 1:
+                continue
+            bbox = [x0 * width, y0 * height, x1 * width, y1 * height]
+            ident = f'ocr-p{number}-{index}'
+            anchors.append(ident)
+            supplemental_sources.append({'id': ident, 'type': 'ocr', 'page': number,
+                                         'text': line['text'], 'section': 'OCR transcription',
+                                         'confidence': line['confidence'], 'bbox': bbox,
+                                         'pdf_bbox': user_bounds(bbox, transform)})
+        if anchors:
+            paper['nodes'].append({'id': f'ocr-p{number}', 'label': f'Scanned page {number}',
+                                   'kind': 'Overview', 'origin': 'OCR candidate', 'sources': anchors})
     paper['sources'].extend(supplemental_sources)
-    paper['references'] = references
+    paper['references'] = extract_references(paper['sources'])
+    link_citations(paper['sources'], paper['references'])
     if not paper['sources']:
-        raise ValueError('No embedded text found. OCR is currently unavailable.')
+        raise ValueError('No embedded text found. Enable optional macOS OCR or import a PDF with a text layer.')
     if not paper['nodes']:
         paper['nodes'].append({'id': 'reading', 'label': 'Unclassified text',
                                'kind': 'Overview', 'origin': 'heading heuristic',

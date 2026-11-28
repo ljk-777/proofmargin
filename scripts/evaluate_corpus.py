@@ -26,6 +26,16 @@ def evaluate(document, check):
         return any(normal(node['label']) == normal(check['label']) and any(
             sources[ident]['page'] == page for ident in node['sources'][:1])
             for node in document['nodes'] if node['origin'] == 'heading heuristic')
+    if check['kind'] == 'figure_region':
+        return any(node['kind'] == 'Figure' and node['label'].startswith(check['label']) and any(
+            sources[ident].get('type') == 'figure_region' and sources[ident]['page'] == page and
+            point_hit(sources[ident]['pdf_bbox'], check['point']) for ident in node['sources'])
+            for node in document['nodes'])
+    if check['kind'] == 'reference_link':
+        return any(source['page'] == page and normal(check['text']) in normal(source['text']) and any(
+            ref['page'] == check['reference_page'] and ref['label'] == check['label']
+            for ref in (document['references'][i] for i in source.get('reference_indices', [])))
+            for source in sources.values())
     if check['kind'] == 'equation_region':
         return any(normal(node['label']) == normal(check['label']) and any(
             sources[ident]['page'] == page and normal(check['text']) in normal(sources[ident]['text'])

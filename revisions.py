@@ -1,7 +1,7 @@
 """Add new layout data without invalidating existing paper, source or node IDs."""
 from collections import defaultdict
 
-PARSER_VERSION = 4
+PARSER_VERSION = 6
 
 
 def same_location(left, right):
@@ -14,6 +14,7 @@ def merge_layout(paper, fresh):
     sources_by_text = defaultdict(list)
     known_sources = {source['id']: source for source in paper['sources']}
     for source in paper['sources']:
+        source.pop('reference_indices', None)
         sources_by_text[(source.get('page'), source['text'])].append(source)
     source_ids = {}
     added_sources = 0
@@ -24,7 +25,7 @@ def merge_layout(paper, fresh):
         if not old or not same_location(old, incoming):
             old = matches[0] if len(matches) == 1 else None
         if old:
-            for key in ('pdf_bbox', 'rows', 'type'):
+            for key in ('pdf_bbox', 'rows', 'type', 'reference_indices'):
                 if key in incoming:
                     old[key] = incoming[key]
             source_ids[incoming['id']] = old['id']
@@ -64,7 +65,7 @@ def merge_layout(paper, fresh):
             new = {**edge, 'from': origin, 'to': destination}
             if new not in paper['edges']:
                 paper['edges'].append(new)
-    for field in ('pages', 'image_regions', 'parser_version'):
+    for field in ('pages', 'image_regions', 'parser_version', 'empty_pages', 'ocr_attempted'):
         paper[field] = fresh[field]
     paper['references'] = [{**reference, 'source': source_ids[reference['source']]}
                            for reference in fresh['references']]

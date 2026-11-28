@@ -30,3 +30,9 @@ Introduced a local PDF library with text provenance, editable candidate graphs, 
 - Added deterministic table lookup for exact row and column labels.
 - Added optional evidence JSON with quote verification, additional claim evidence and question presets.
 - Added a browser regression gate for parsing, evidence links and cross-paper comparisons.
+
+## 1.0.0
+
+- Added links from common inline citation forms to candidate original references.
+- Added visual anchors for matching figure captions and optional local macOS OCR for textless pages.
+- Added a maintained public-paper evaluation manifest, CPU model checks, runnable deployment instructions and verified browser automation.

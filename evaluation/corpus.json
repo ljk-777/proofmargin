@@ -160,6 +160,22 @@
             397
           ],
           "page": 8
+        },
+        {
+          "kind": "figure_region",
+          "label": "Figure 3:",
+          "point": [
+            300,
+            640
+          ],
+          "page": 4
+        },
+        {
+          "kind": "reference_link",
+          "text": "Chi et al. [12]",
+          "label": "[12]",
+          "reference_page": 9,
+          "page": 8
         }
       ]
     }

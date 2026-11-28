@@ -1,7 +1,7 @@
 {
   "name": "proofmargin",
   "private": true,
-  "version": "1.0.0-rc.2",
+  "version": "1.0.0",
   "license": "MIT",
   "scripts": {
     "check": "node --check static/app.js && node --check static/pdf-viewer.mjs && node --check static/research.js && node --check static/drafts.js && node --check static/ecosystem.js"

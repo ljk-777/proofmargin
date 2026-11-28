@@ -4,7 +4,7 @@ A document ID is the SHA-256 of its original PDF bytes. SQLite stores the PDF an
 
 ## Extraction and review
 
-pdfminer.six provides text and layout. The graph starts with heuristic headings and conservative artifact candidates. Imported TeX is inspected as plain text and never compiled by the application. Supported display equations get source nodes and KaTeX renders their MathML. Candidate edges are visually dashed. Saving a relation with the same endpoints and type replaces the candidate with a user relation. Deleting a relation does not delete any underlying source.
+pdfminer.six provides text and layout. The graph starts with heuristic headings and conservative artifact candidates. Imported TeX is inspected as plain text and never compiled by the application. Supported display equations get source nodes and KaTeX renders their MathML. Numbered PDF regions, captioned bitmap regions, ruled table cells and extracted reference entries retain page anchors. Optional macOS Vision OCR supplies explicitly attributed text on textless pages. Candidate edges are visually dashed. Saving a relation with the same endpoints and type replaces the candidate with a user relation. Deleting a relation does not delete any underlying source.
 
 Claim reviews live independently of graph extraction. They point to an explicit source ID and store the researcher's reported-fact transcription, verdict, conditions and analysis. Candidate relations remain separately attributed. Changing a node type does not discard a saved claim review.
 

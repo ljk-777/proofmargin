@@ -2,7 +2,7 @@
 
 **Understand how a paper works, not just what it says.**
 
-ProofMargin is a local research reading workspace. It brings together a PDF reader with excerpt highlighting, a traceable argument graph, a claim-review matrix, LaTeX formula sources, user-configured models and evidence-linked cross-paper comparisons.
+ProofMargin 1.0 is a local research reading workspace. It brings together a PDF reader with excerpt highlighting, a traceable argument graph, a claim-review matrix, LaTeX formula sources, user-configured models and evidence-linked cross-paper comparisons.
 
 [简体中文](README.zh-CN.md) · [Architecture](docs/architecture.md) · [Research](docs/research.md) · [Evaluation](docs/evaluation.md)
 
@@ -40,4 +40,4 @@ PYTHONPATH=tests python -c 'from pathlib import Path; from test_app import sampl
 
 Run as a single local user. The server binds to loopback. Set `PORT` or `PROOFMARGIN_DATA` to change the port or storage directory. Stop the app before copying the SQLite file for backup. Model settings, keys and response cache are process-local. Network access is needed for installation, arXiv fetches and remote model requests.
 
-PDF parsing covers embedded text and candidate sections, equations and captions. See the [evaluation](docs/evaluation.md) for observed gaps. MIT license. See [third-party notices](THIRD_PARTY.md).
+PDF parsing covers embedded text and candidate sections, equations, image regions, ruled tables and references. Optional macOS OCR covers textless pages. LaTeX provides exact source spans for supported display equations. See the [evaluation](docs/evaluation.md) for observed gaps. MIT license. See [third-party notices](THIRD_PARTY.md).

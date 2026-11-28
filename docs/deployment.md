@@ -12,6 +12,10 @@ Stop the server before making a filesystem copy of the database. Keep the backup
 
 Back up the data, stop the app, switch to the new tag, and reinstall the pinned dependencies. Older PDF layouts can be upgraded through **更新解析** when it appears in the PDF toolbar. It retains the old source IDs and existing graph edits. New candidates are added where a new anchor is found. After rollback to an older version, use the database backup created before the upgrade.
 
+## macOS scanned PDFs
+
+The optional OCR mode uses Apple Vision and the installed Swift command-line tools. Launch `PROOFMARGIN_OCR=macos python app.py`. It reads up to twenty textless pages per PDF, keeps the original PDF unchanged and labels extracted lines as OCR transcriptions. The first run may take longer while Swift prepares its temporary module cache. For a previously imported mixed PDF, use **更新解析** if the app offers it after OCR is enabled. Text-layer extraction works independently of this setting.
+
 ## Local integrations
 
 Zotero item search and attachment reads require a running Zotero Desktop with its local API enabled. Enable it under Settings → Advanced on the same machine. A stored or linked attachment must be downloaded locally. ProofMargin copies a file only after the reader chooses an attachment and confirms import.
