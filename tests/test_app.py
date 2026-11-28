@@ -116,10 +116,12 @@ class WorkspaceTest(unittest.TestCase):
         self.assertIsNone(claim['review'])
         reviewed = self.request('claim-review', {
             'paper': first, 'node': claim['node'], 'source': result['id'],
+            'additional': ['p1-b2'],
             'verdict': 'partially_supports', 'reported_fact': '10 to 8',
             'analysis': 'Single test split', 'dataset': 'Calibration toy',
         })
         self.assertEqual(reviewed['claim_matrix'][0]['review']['source'], result['id'])
+        self.assertEqual(reviewed['claim_matrix'][0]['review']['sources'], [result['id'], 'p1-b2'])
         note = self.request('record', {**scope, 'kind': 'note', 'label': 'My note', 'value': 'Preserve me'})
         original_note = note['records'][0]
         settings = {'dataset': 'Calibration toy', 'split': 'validation', 'unit': '%',
@@ -179,6 +181,15 @@ class WorkspaceTest(unittest.TestCase):
                 received.append((self.path, self.headers.get('Authorization'),
                                  json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
                 answer = '[p1-b1] is present. [p99-b99] is not.'
+                if received[-1][2].get('response_format'):
+                    answer = json.dumps({
+                        'analysis': 'Study a calibration intervention.',
+                        'facts': [
+                            {'source': 'p1-b1', 'statement': 'The text asks a question.',
+                             'quote': 'Does calibration reduce error?'},
+                            {'source': 'p1-b1', 'statement': 'Invented', 'quote': '           '},
+                        ],
+                    })
                 payload = json.dumps({'choices': [{'message': {'content': answer}}],
                                       'usage': {'total_tokens': 42}}).encode()
                 self.send_response(200)
@@ -219,6 +230,13 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(len(received), 1)
         self.request('explain', {**vision, 'page_consent': True})
         self.assertEqual(received[-1][2]['messages'][-1]['content'][-1]['type'], 'image_url')
+        self.request('config', {'base': root, 'key': '', 'model': 'g', 'limit': 128,
+                                'task': 'text', 'output_mode': 'grounded_json'})
+        grounded = self.request('explain', {**question, 'task': 'text'})
+        self.assertEqual(grounded['answer'], 'Study a calibration intervention.')
+        self.assertEqual(grounded['grounded']['rejected'], 1)
+        self.assertEqual(grounded['citations'], ['p1-b1'])
+        self.assertEqual(received[-1][2]['response_format'], {'type': 'json_object'})
 
     def test_graph_drafts_require_exact_quotes_and_preserve_existing_edits(self):
         ident = self.request('upload', sample_pdf())['id']
@@ -286,6 +304,13 @@ class WorkspaceTest(unittest.TestCase):
         value = next(cell for row in table['rows'] for cell in row if cell['text'] == '8.0')
         self.assertTrue(value['pdf_bbox'][0] <= 259 <= value['pdf_bbox'][2])
         self.assertEqual(table['page'], 2)
+        located = self.request('table-lookup', {'paper': ident, 'source': table['id'],
+                                                'row_label': 'Validation', 'column_label': 'Ours'})
+        self.assertEqual((located['row'], located['column'], located['text']), (1, 2, '8.0'))
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.request('table-lookup', {'paper': ident, 'source': table['id'],
+                                          'row_label': 'Unknown', 'column_label': 'Ours'})
+        error.exception.close()
         self.request('config', {'base': 'https://example.test/v1', 'key': '', 'model': 'test', 'limit': 128})
         with patch.object(app, 'explain', return_value={'answer': '8.0'}) as adapter:
             self.request('explain', {'paper': ident, 'source': table['id'], 'question': 'Which value?',
@@ -307,6 +332,33 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(updated['nodes'][0]['label'], 'Old edited heading')
         self.assertIn(table['id'], next(n for n in updated['nodes'] if n['kind'] == 'Table')['sources'])
         self.assertTrue(self.request('reprocess', {'paper': ident})['up_to_date'])
+
+    def test_workspace_draft_rejects_single_paper_comparisons(self):
+        first = self.request('upload', sample_pdf())['id']
+        second = self.request('upload', sample_pdf('Error declined from 10 to 7.'))['id']
+        workspace = self.request('workspaces', {'name': 'Two methods'})['id']
+        for ident in (first, second):
+            self.request('membership', {'workspace': workspace, 'paper': ident})
+        self.request('config', {'base': 'https://example.test/v1', 'key': '', 'model': 'test', 'limit': 300})
+        refs = [{'paper': first, 'source': 'p2-b3'}, {'paper': second, 'source': 'p2-b3'}]
+        valid = [{'source': 's1', 'quote': 'Error declined from 10 to 8.'},
+                 {'source': 's2', 'quote': 'Error declined from 10 to 7.'}]
+        candidates = [
+            {'kind': 'comparison', 'label': 'Observed errors', 'detail': 'Two reported measurements',
+             'evidence': valid},
+            {'kind': 'comparison', 'label': 'Incomplete', 'detail': 'Only one paper was cited',
+             'evidence': valid[:1]},
+            {'kind': 'comparison', 'label': 'Misassigned', 'detail': 'Wrong citation',
+             'evidence': [valid[0], {'source': 's2', 'quote': 'Error declined from 10 to 8.'}]},
+        ]
+        body = {'workspace': workspace, 'mode': 'workspace', 'task': 'text', 'refs': refs, 'consent': True}
+        with patch('suggestions.limited_completion', return_value=(json.dumps({'items': candidates}), None)):
+            result = self.request('draft', body)
+        self.assertEqual(result['rejected'], 2)
+        self.assertEqual([item['label'] for item in result['items']], ['Observed errors'])
+        self.assertEqual([item['paper'] for item in result['items'][0]['evidence']], [first, second])
+        records = self.request(f'workspaces/{workspace}')['records']
+        self.assertEqual(records, [])
 
     def test_reject_cross_origin_style_write_and_non_pdf(self):
         with self.assertRaises(urllib.error.HTTPError) as error:

@@ -91,3 +91,4 @@ header button:hover{background:#3a6756}
 #library button[aria-current="true"]{background:#dceadc;border-color:#56846b;font-weight:600}
 #excerpt{max-height:13rem;overflow:auto}
 #edit-panel form:first-of-type{margin-top:.75rem}
+#question-presets button{font-size:.82rem}

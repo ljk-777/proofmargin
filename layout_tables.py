@@ -112,3 +112,44 @@ def extract_captioned_tables(page, tables, transform):
                                   'rows': rows}))
             break
     return result
+
+
+def normalize_label(value):
+    return ' '.join(value.casefold().split())
+
+
+def lookup_cell(rows, row_label, column_label):
+    """Resolve an exact header and row label only when their geometry is unambiguous."""
+    row_label, column_label = normalize_label(row_label), normalize_label(column_label)
+    if not row_label or not column_label:
+        raise ValueError('Enter the table row and column labels.')
+    matching_rows = [
+        (index, cells, matching[0])
+        for index, cells in enumerate(rows)
+        if (matching := [j for j, cell in enumerate(cells) if normalize_label(cell['text']) == row_label])
+        and len(matching) == 1
+    ]
+    if len(matching_rows) != 1:
+        raise ValueError('The row label is missing or ambiguous. Select the original cell directly.')
+    row_index, cells, row_heading_index = matching_rows[0]
+    labels = [cell for earlier in rows[:min(row_index, 4)] for cell in earlier
+              if normalize_label(cell['text']) == column_label]
+    if len(labels) != 1:
+        raise ValueError('The column label is missing or ambiguous. Select the original cell directly.')
+    heading = labels[0]
+    left, _, right, _ = heading['pdf_bbox']
+    center = (left + right) / 2
+    candidates = []
+    for index, cell in enumerate(cells):
+        if index == row_heading_index:
+            continue
+        first, _, last, _ = cell['pdf_bbox']
+        gap = max(0, left - last, first - right)
+        if gap <= 7:
+            candidates.append((abs(center - (first + last) / 2), index))
+    candidates.sort()
+    if not candidates or len(candidates) > 1 and candidates[1][0] - candidates[0][0] < 6:
+        raise ValueError('The column alignment is uncertain. Select the original cell directly.')
+    index = candidates[0][1]
+    return {'row': row_index, 'column': index, 'text': cells[index]['text'],
+            'row_label': cells[row_heading_index]['text'], 'column_label': heading['text']}

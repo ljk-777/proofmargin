@@ -4,7 +4,7 @@ import re
 from uuid import uuid4
 
 from engine import KINDS, RELATIONS
-from provider import limited_completion
+from provider import limited_completion, quote_matches
 from research import field
 
 MODES = {
@@ -94,8 +94,7 @@ def verified(span, excerpts):
             return None
         source = excerpts.get(item['source'])
         quote = item.get('quote')
-        if (not source or not isinstance(quote, str) or not 8 <= len(quote) <= 500 or
-            ' '.join(quote.split()) not in ' '.join(source['text'].split())):
+        if not source or not quote_matches(quote, source['text']):
             return None
         result.append({k: v for k, v in source.items() if k != 'text'} | {'quote': quote})
     return result
@@ -161,6 +160,8 @@ def generate(profile, mode, excerpts, focus):
         {'role': 'system', 'content': instructions},
         {'role': 'user', 'content': json.dumps({'focus': focus, 'evidence': excerpts}, ensure_ascii=False)},
     ]}
+    if profile.get('output_mode') == 'grounded_json':
+        payload['response_format'] = {'type': 'json_object'}
     if profile['temperature'] is not None:
         payload['temperature'] = profile['temperature']
     answer, usage = limited_completion(profile['url'], profile['key'], payload)

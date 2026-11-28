@@ -4,6 +4,12 @@ from collections import defaultdict
 PARSER_VERSION = 4
 
 
+def same_location(left, right):
+    if left.get('page') != right.get('page') or left['text'] != right['text']:
+        return False
+    return all(abs(a - b) <= 1.0 for a, b in zip(left['bbox'], right['bbox'], strict=True))
+
+
 def merge_layout(paper, fresh):
     sources_by_text = defaultdict(list)
     known_sources = {source['id']: source for source in paper['sources']}
@@ -13,8 +19,9 @@ def merge_layout(paper, fresh):
     added_sources = 0
     for incoming in fresh['sources']:
         old = known_sources.get(incoming['id'])
-        matches = sources_by_text[(incoming['page'], incoming['text'])]
-        if not old or old.get('page') != incoming['page'] or old['text'] != incoming['text']:
+        matches = [source for source in sources_by_text[(incoming['page'], incoming['text'])]
+                   if same_location(source, incoming)]
+        if not old or not same_location(old, incoming):
             old = matches[0] if len(matches) == 1 else None
         if old:
             for key in ('pdf_bbox', 'rows', 'type'):

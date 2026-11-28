@@ -24,3 +24,9 @@ Introduced a local PDF library with text provenance, editable candidate graphs, 
 - Reprocess older PDFs while preserving graph edits and research anchors.
 - Export workspace evidence links that reopen the corresponding reader location.
 - Added a checksummed research corpus, CPU model evaluation and candidate release workflow.
+
+## 1.0.0-rc.2
+
+- Added deterministic table lookup for exact row and column labels.
+- Added optional evidence JSON with quote verification, additional claim evidence and question presets.
+- Added a browser regression gate for parsing, evidence links and cross-paper comparisons.

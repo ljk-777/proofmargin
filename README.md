@@ -28,7 +28,7 @@ Open [the workspace](http://127.0.0.1:8765). The interface is currently in Chine
 PYTHONPATH=tests python -c 'from pathlib import Path; from test_app import sample_pdf; Path("sample.pdf").write_bytes(sample_pdf(table=True))'
 ```
 
-1. Import the sample. Select **4 Conclusion** to highlight its excerpt on page 2. Select highlighted experimental text in the page to return to its graph context.
+1. Import the sample. Select **4 Conclusion** to highlight its excerpt on page 2. Select highlighted experimental text in the page to return to its graph context. For a reconstructed table, **按行列定位** finds a cell using exact row and column labels without a model request.
 2. Open **实验论证** to record a claim verdict, cited evidence, experimental conditions and personal judgment. Candidate relations are marked for verification.
 3. Attach UTF-8 TeX or request available arXiv source in **LaTeX 源码**. Supported display equations retain file and line provenance. Arbitrary macros and includes are not expanded.
 4. Set up separate text, reasoning and vision models in **模型设置**. Supply an OpenAI-compatible API root, model, optional key and output limit. A local Ollama gateway may use `http://127.0.0.1:11434/v1`. Each request requires excerpt consent. Vision also requires permission to share the whole page image.

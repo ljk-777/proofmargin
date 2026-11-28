@@ -26,7 +26,7 @@ python app.py
 PYTHONPATH=tests python -c 'from pathlib import Path; from test_app import sample_pdf; Path("sample.pdf").write_bytes(sample_pdf(table=True))'
 ```
 
-1. 导入 PDF 或 arXiv PDF 链接。点击逻辑图节点可高亮原文。点击页面上的文本区域可反查摘录和节点。
+1. 导入 PDF 或 arXiv PDF 链接。点击逻辑图节点可高亮原文。点击页面上的文本区域可反查摘录和节点。对于已重建的表格，可在「按行列定位」使用精确标签做本地数值查询。
 2. 打开「实验论证」。选中结论和实验摘录，保存核验结果、作者报告的数据、实验条件和个人判断。论文导入时生成的候选关系需要人工核验。
 3. 在「LaTeX 源码」附加同一论文的本地 UTF-8 `.tex` 文件，或输入对应 arXiv 链接读取源码。显式数学环境会生成带文件名与行号的公式节点。
 4. 从「模型设置」分别配置文本、推理或视觉模型。填写兼容接口的 Base URL、模型名、可选密钥和输出令牌上限。选中摘录，确认有权发送后提问。视觉模式需要额外同意发送完整页面图像。最近三轮对话只在主动勾选时随请求发送。

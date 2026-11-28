@@ -50,3 +50,7 @@ Launch the app and configure a text model on loopback. Run `python -m scripts.ev
 The first SmolLM2 run on an earlier full-table prompt returned the value for another row. Qwen2.5 selected the preceding column in the full-table run. The UI exposes the literal value separately, can send only the selected cell, and states when the model supplied no checkable citation. Citation syntax checks and synthetic integration tests do not establish whether a model claim follows from an exact quote.
 
 The two CPU profiles used llama.cpp b12774 with zero GPU layers and temperature zero. Model weights are not in the repo. Real arXiv download was verified with DAgger v3 including the source archive, one TeX file and four formula candidates. Zotero and vision are exercised with isolated protocol tests; a specific user's Zotero library and a real vision model are outside this run.
+
+### Follow-up verification
+
+The local row-and-column lookup resolves the annotated CLIP cell as 76.2 without a model call. Ambiguous or missing labels yield an error and leave the choice to the reader. The optional evidence JSON mode was also evaluated against Qwen2.5 0.5B. It returned the correct fixture numbers (10 to 8) in analysis and submitted a mismatched quotation. The extractor rejected the quotation and displayed the answer as analysis without a verified citation. The browser regression script runs generated PDFs and TeX through independent data directories and tests lookup, rendering, reload of an evidence link, and cross-paper comparison.

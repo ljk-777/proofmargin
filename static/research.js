@@ -53,15 +53,18 @@ function claimReview() {
     }
     card.append(textElement('p', row.review ? '人工核验 · ' + verdictLabels[row.review.verdict]
       : '待核验 · 尚未确认实验依据'));
-    if (row.review?.source) card.append(button('核验证据 · ' + row.review.source, () => jumpTo(row.review.source)));
+    for (const id of row.review?.sources || (row.review?.source ? [row.review.source] : [])) {
+      card.append(button('核验证据 · ' + sourceLocation(bySource(id)), () => jumpTo(id)));
+    }
     if (row.review?.reported_fact) card.append(textElement('p', '实验报告（人工摘录） · ' + row.review.reported_fact));
     if (row.review?.analysis) card.append(textElement('p', '个人判断 · ' + row.review.analysis));
     return card;
   });
   get('claims').replaceChildren(...cards);
   options(get('review').elements.node, rows.map(row => [row.node, row.label]));
-  options(get('review').elements.source, [['', '尚无证据'], ...paper.sources.map(s =>
-    [s.id, sourceLocation(s) + ' · ' + s.text.slice(0, 66)])]);
+  const excerpts = paper.sources.map(s => [s.id, sourceLocation(s) + ' · ' + s.text.slice(0, 66)]);
+  options(get('review').elements.source, [['', '尚无证据'], ...excerpts]);
+  options(get('review').elements.additional, excerpts);
   updateReviewForm();
 }
 function updateReviewForm() {
@@ -70,13 +73,17 @@ function updateReviewForm() {
   for (const key of ['source', 'verdict', 'reported_fact', 'analysis']) {
     fields[key].value = review?.[key] ?? (key === 'verdict' ? 'insufficient' : '');
   }
+  for (const option of fields.additional.options) {
+    option.selected = option.value !== review?.source && (review?.sources || []).includes(option.value);
+  }
   for (const [key] of setupFields) fields[key].value = review?.setup?.[key] ?? '';
 }
 document.addEventListener('paper-rendered', claimReview);
 get('review').elements.node.onchange = updateReviewForm;
 form('review', async fields => {
   const id = paper.id;
-  const updated = await api('claim-review', {...fields, paper: id});
+  const additional = Array.from(get('review').elements.additional.selectedOptions, option => option.value);
+  const updated = await api('claim-review', {...fields, paper: id, additional});
   if (paper.id === id) {
     const previous = get('review').elements.node.value;
     render(updated, node?.id, source?.id);

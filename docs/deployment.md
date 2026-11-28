@@ -16,6 +16,6 @@ Back up the data, stop the app, switch to the new tag, and reinstall the pinned 
 
 Zotero item search and attachment reads require a running Zotero Desktop with its local API enabled. Enable it under Settings → Advanced on the same machine. A stored or linked attachment must be downloaded locally. ProofMargin copies a file only after the reader chooses an attachment and confirms import.
 
-Use your chosen provider's documented OpenAI-compatible API root. Configure token parameter choice for each role based on endpoint support. When you configure local Ollama, keep the model service on its default local port, then use `http://127.0.0.1:11434/v1` with the exact local model name. For llama.cpp, start `llama-server` on loopback and configure the same port with `/v1`.
+Use your chosen provider's documented OpenAI-compatible API root. Configure token parameter choice for each role based on endpoint support. Use evidence JSON only on an endpoint that supports JSON output mode. Parsed quotations are checked against the selected excerpt before appearing in the answer. When you configure local Ollama, keep the model service on its default local port, then use `http://127.0.0.1:11434/v1` with the exact local model name. For llama.cpp, start `llama-server` on loopback and configure the same port with `/v1`.
 
 ProofMargin has no update callbacks or application telemetry. Reading imported data and exporting workspaces works offline after installation.

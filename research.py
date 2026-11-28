@@ -158,16 +158,21 @@ def save_review(db, paper, body):
     if body['node'] not in nodes or nodes[body['node']]['kind'] != 'Claim':
         raise ValueError('Choose a claim to review.')
     verdict = body['verdict']
-    source = body.get('source')
-    if verdict not in VERDICTS or (verdict != 'insufficient' and not source):
+    additional = body.get('additional', [])
+    primary = body.get('source')
+    if not isinstance(additional, list) or len(additional) > 8 or not all(isinstance(item, str) for item in additional):
+        raise ValueError('Choose up to eight additional excerpts.')
+    links = list(dict.fromkeys(([primary] if isinstance(primary, str) and primary else []) + additional))
+    if verdict not in VERDICTS or (verdict != 'insufficient' and not links):
         raise ValueError('A judgement needs an evidence excerpt or an insufficient verdict.')
-    if source and not any(s['id'] == source for s in paper['sources']):
+    known = {s['id'] for s in paper['sources']}
+    if not set(links) <= known:
         raise ValueError('Evidence excerpt not found.')
-    document = {'origin': 'user', 'verdict': verdict, 'source': source,
+    document = {'origin': 'user', 'verdict': verdict, 'source': links[0] if links else None, 'sources': links,
                 'reported_fact': field(body.get('reported_fact', ''), 1500),
                 'analysis': field(body.get('analysis', ''), 3000),
                 'setup': {k: field(body.get(k, ''), 160) for k in EXPERIMENT_SETUP}}
-    if document['reported_fact'] and not source:
+    if document['reported_fact'] and not links:
         raise ValueError('Reported facts require an evidence excerpt.')
     db.execute('''INSERT INTO claim_review VALUES (?,?,?)
                 ON CONFLICT(paper,node) DO UPDATE SET document=excluded.document''',

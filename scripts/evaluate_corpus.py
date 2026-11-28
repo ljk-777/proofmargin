@@ -6,6 +6,7 @@ from pathlib import Path
 from time import perf_counter
 
 from engine import inspect_pdf
+from layout_tables import lookup_cell
 
 
 def normal(text):
@@ -33,6 +34,21 @@ def evaluate(document, check):
     if check['kind'] == 'span':
         return any(s['page'] == page and normal(check['text']) in normal(s['text']) and
                    point_hit(s['pdf_bbox'], check['point']) for s in sources.values())
+    if check['kind'] == 'table_lookup':
+        for node in document['nodes']:
+            if node['kind'] != 'Table' or not node['label'].startswith(check['table']):
+                continue
+            for ident in node['sources']:
+                table = sources[ident]
+                if table['page'] != page or not table.get('rows'):
+                    continue
+                try:
+                    result = lookup_cell(table['rows'], check['row_label'], check['column_label'])
+                except ValueError:
+                    continue
+                if result['text'] == check['text']:
+                    return True
+        return False
     return any(cell['text'] == check['text'] and point_hit(cell['pdf_bbox'], check['point'])
                for node in document['nodes'] if node['kind'] == 'Table' and node['label'].startswith(check['table'])
                for ident in node['sources'] if sources[ident]['page'] == page

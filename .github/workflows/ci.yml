@@ -21,3 +21,7 @@ jobs:
       - run: npm ci --omit=optional
       - run: npm run check
       - run: python -m unittest discover -s tests -v
+      - run: npx --yes --package @playwright/cli@0.1.25 playwright-cli install-browser chromium --with-deps
+      - run: scripts/browser_smoke.sh
+        env:
+          PROOFMARGIN_BROWSER: chromium

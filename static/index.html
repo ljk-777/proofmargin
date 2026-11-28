@@ -19,21 +19,27 @@
 <details open><summary>当前页文本</summary><div id="passages"></div></details></div></section>
 <section id="workspace" hidden><h2>论文逻辑图</h2><p class="muted">候选关系需对照原文核验。</p><button id="graph-draft">提取论证草稿</button>
 <details open><summary>节点与关系</summary><div id="graph-map"><canvas id="graph-lines" aria-hidden="true"></canvas><div id="graph"></div></div><div id="edges"></div></details>
-<h2>原文证据</h2><p id="node-detail" class="muted"></p><div id="evidence"></div><p id="location"></p><div id="formula" hidden></div><div id="table-evidence" hidden></div><blockquote id="excerpt"></blockquote>
+<h2>原文证据</h2><p id="node-detail" class="muted"></p><div id="evidence"></div><p id="location"></p><div id="formula" hidden></div><div id="table-evidence" hidden></div>
+<details id="table-lookup-panel" hidden><summary>按行列定位</summary>
+<form id="table-lookup" class="row">
+<label>行名<input name="row_label" maxlength="160" required></label>
+<label>列名<input name="column_label" maxlength="160" required></label>
+<button>定位数值</button></form><p id="table-lookup-result" role="status"></p></details><blockquote id="excerpt"></blockquote>
 <details id="edit-panel"><summary>编辑逻辑图</summary><form id="new-node"><label>以当前摘录创建节点<input name="label" maxlength="160" required></label><select name="kind" aria-label="新节点类型"></select><button>创建</button></form>
-<form id="edit"><h2>编辑节点</h2><label>名称<input name="label" maxlength="160" required></label><label>节点类型<select name="kind"></select></label><button>保存节点</button></form>
+<form id="edit"><h2>编辑节点</h2><label>名称<input name="label" maxlength="160" required></label><label>节点类型<select name="kind"></select></label><label>节点说明<textarea name="detail" maxlength="1600"></textarea></label><button>保存节点</button></form>
 <form id="edge"><h2>关联节点</h2><select name="relation" aria-label="关系"></select><select name="target" aria-label="目标节点"></select><button>保存关系</button></form>
 </details>
 <details id="claim-panel"><summary>实验论证</summary><div id="claims"></div>
 <form id="review" hidden><label>结论<select name="node"></select></label>
-<label>原文证据<select name="source"></select></label>
+<label>主要证据<select name="source"></select></label>
+<details><summary>补充证据</summary><label>摘录（可多选）<select name="additional" multiple size="5"></select></label></details>
 <label>作者报告的实验事实<textarea name="reported_fact" maxlength="1500"></textarea></label>
 <label>核验结果<select name="verdict"><option value="insufficient">证据不足</option><option value="supports">支持</option><option value="partially_supports">部分支持</option><option value="contradicts">矛盾</option></select></label>
 <label>个人判断、对照或局限<textarea name="analysis" maxlength="3000"></textarea></label>
 <div class="setup"></div><button>保存核验</button></form><button id="claim-draft">生成证据分析草稿</button></details>
 <form id="explain"><h2>模型解释</h2>
 <label>使用模型<select name="task"><option value="text">文本</option><option value="reasoning">推理</option><option value="vision">视觉</option></select></label>
-<p id="model-target" class="muted"></p><p id="model-scope" class="muted"></p><textarea name="question" aria-label="向模型提问" maxlength="2000" required>请用中文解释这段内容，指出设计动机与证据缺口。</textarea>
+<p id="model-target" class="muted"></p><p id="model-scope" class="muted"></p><div id="question-presets" class="row"></div><textarea name="question" aria-label="向模型提问" maxlength="2000" required>请用中文解释这段内容，指出设计动机与证据缺口。</textarea>
 <label class="consent"><input type="checkbox" required> 我有权向配置的模型端点发送当前摘录（最多 6,000 字符）及问题。</label>
 <label id="page-permission" class="consent" hidden><input name="pageConsent" type="checkbox"> 我同意发送所选摘录所在的完整 PDF 页面图像。</label>
 <label class="consent"><input name="follow" type="checkbox"> 附上此摘录的最近 3 轮对话。</label>
@@ -80,6 +86,7 @@
 <dialog id="dialog"><form id="config"><h2>OpenAI-compatible 模型</h2><p>设置与密钥仅保存在服务进程内存中。</p>
 <label>角色<select name="task"><option value="text">文本</option><option value="reasoning">推理</option><option value="vision">视觉</option></select></label>
 <label>Base URL<input name="base" type="url" placeholder="https://provider.example/v1" required></label><label>Model<input name="model" required></label><label>API Key<input name="key" type="password" autocomplete="off"></label><label>输出令牌上限<input name="limit" type="number" min="64" max="4096" value="900" required></label><label>令牌参数<select name="token_parameter"><option value="max_tokens">max_tokens</option><option value="max_completion_tokens">max_completion_tokens</option></select></label>
+<label>输出格式<select name="output_mode"><option value="plain">普通文本</option><option value="grounded_json">证据 JSON（兼容 JSON 模式的端点）</option></select></label>
 <label>温度（可留空）<input name="temperature" type="number" min="0" max="2" step="0.1"></label>
 <p id="config-status" role="status"></p>
 <button>应用设置</button><button id="remove-profile" type="button">清除此角色设置</button><button id="cancel" type="button">取消</button></form></dialog>

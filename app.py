@@ -22,6 +22,7 @@ import suggestions
 from research import field
 from ecosystem import zotero_search, zotero_attachments, zotero_pdf, save_code_link
 from revisions import PARSER_VERSION, merge_layout
+from layout_tables import lookup_cell
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent
@@ -115,7 +116,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {task: {'host': urlsplit(profile['url']).netloc,
                                               'model': profile['model'], 'limit': profile['limit'],
                                               'token_parameter': profile['token_parameter'],
-                                              'temperature': profile['temperature']}
+                                              'temperature': profile['temperature'],
+                                              'output_mode': profile['output_mode']}
                                        for task, profile in CONFIG.copy().items()})
             if path == '/api/papers':
                 rows = db.execute('SELECT id,title FROM papers ORDER BY rowid DESC').fetchall()
@@ -235,13 +237,14 @@ class Handler(BaseHTTPRequestHandler):
             url = endpoint(body['base'])
             limit = int(body['limit'])
             token_parameter = body.get('token_parameter') or 'max_tokens'
+            output_mode = body.get('output_mode') or 'plain'
             temperature = float(body['temperature']) if body.get('temperature') not in ('', None) else None
             if (not body['model'].strip() or not 64 <= limit <= 4096 or
-                token_parameter not in ('max_tokens', 'max_completion_tokens') or
+                token_parameter not in ('max_tokens', 'max_completion_tokens') or output_mode not in ('plain', 'grounded_json') or
                 (temperature is not None and not 0 <= temperature <= 2)):
                 raise ValueError('Enter a model name, valid token limit and optional temperature from 0 to 2.')
             CONFIG[task] = dict(url=url, key=body['key'], model=body['model'].strip(), limit=limit,
-                                token_parameter=token_parameter, temperature=temperature)
+                                token_parameter=token_parameter, temperature=temperature, output_mode=output_mode)
             return {'configured': True}
         if self.path in ('/api/arxiv', '/api/arxiv-source'):
             target = urlsplit(body['url'])
@@ -261,6 +264,16 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError, EOFError, tarfile.TarError):
                 raise ValueError('The source archive could not be read.') from None
             return self.import_latex(body['paper'], files, skip_unusable=True)
+        if self.path == '/api/table-lookup':
+            with connect() as db:
+                row = db.execute('SELECT doc FROM papers WHERE id=?', (body['paper'],)).fetchone()
+            if not row:
+                raise ValueError('Paper not found.')
+            paper = json.loads(row[0])
+            table = next((s for s in paper['sources'] if s['id'] == body['source'] and s.get('rows')), None)
+            if not table:
+                raise ValueError('Select a reconstructed table.')
+            return lookup_cell(table['rows'], field(body['row_label'], 160), field(body['column_label'], 160))
         if self.path == '/api/reprocess':
             return self.reprocess(body['paper'])
         if self.path == '/api/explain':
@@ -305,6 +318,8 @@ class Handler(BaseHTTPRequestHandler):
                 if body['kind'] not in KINDS or not body['label'].strip():
                     raise ValueError('Enter a label and node type.')
                 node.update(label=body['label'][:160], kind=body['kind'], origin='user edit')
+                if 'detail' in body:
+                    node['detail'] = field(body['detail'], 1600)
             elif self.path == '/api/edge':
                 if body['target'] not in nodes or body['target'] == node['id'] or body['relation'] not in RELATIONS:
                     raise ValueError('Choose a different node and a valid relation.')

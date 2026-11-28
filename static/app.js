@@ -39,7 +39,20 @@ function updateConversation() {
     const tokens = turn.result.usage?.total_tokens;
     meta.textContent = 'AI 分析 · ' + turn.task + (Number.isFinite(tokens) ? ' · ' + tokens + ' 令牌' : '') +
       (turn.result.cached ? ' · 缓存' : '');
-    section.append(question, answer, meta);
+    section.append(question);
+    const evidence = turn.result.grounded;
+    if (turn.result.structured_failed) section.append(textElement('small', '模型未返回可识别的证据 JSON。'));
+    if (evidence) {
+      for (const fact of evidence.facts) {
+        const part = document.createElement('details');
+        part.append(textElement('summary', '模型归纳 · ' + fact.statement),
+          textElement('blockquote', fact.quote), button('原文 · ' + fact.source, () => select(node, bySource(fact.source))));
+        section.append(part);
+      }
+      if (evidence.rejected) section.append(textElement('small', '已移除 ' + evidence.rejected + ' 条引文不匹配的陈述。'));
+      if (evidence.missing_evidence) section.append(textElement('p', '缺少证据 · ' + evidence.missing_evidence));
+    }
+    section.append(answer, meta);
     return section;
   });
   get('conversation').replaceChildren(...cards);
@@ -128,10 +141,36 @@ function showPage(number) {
     }
   });
 }
+const questionPresets = {
+  Equation: [
+    ['变量与维度', '解释公式的每个变量、维度和约束。指出摘录未给定的量。'],
+    ['分步推导', '基于摘录分步解释推导。逐步标明论文给出的步骤与用于理解的补充推理。'],
+    ['代码示例', '给出可用于理解该公式的最小代码示例。注明这是示例及其假设。'],
+  ],
+  Mechanism: [
+    ['方法架构', '梳理输入、输出、数据流、模块依赖和训练目标。明确标注摘录中的信息缺口。'],
+    ['设计动机', '解释方法的设计动机及它解决的问题。区分作者阐述和推断。'],
+  ],
+  Experiment: [
+    ['对照和指标', '提取实验设定、对照组、数据集、评价指标与结果。缺失的字段请标明。'],
+    ['证据局限', '分析该实验能支持哪些结论，以及统计、对照和外推方面的限制。'],
+  ],
+  Claim: [
+    ['结论与证据', '区分作者结论和摘录中的实际证据，并指出还需要核对哪些实验。'],
+  ],
+};
+function showQuestionPresets(kind) {
+  get('question-presets').replaceChildren(...(questionPresets[kind] || []).map(([label, question]) =>
+    button(label, () => {
+      get('explain').elements.question.value = question;
+      get('explain').elements.question.focus();
+    })));
+}
 function select(next, excerpt) {
   node = next;
   activeCell = undefined;
   showScope();
+  showQuestionPresets(node?.kind);
   source = excerpt ?? (node?.kind === 'Table' ? node.sources.map(bySource).find(s => s?.rows) : undefined)
     ?? (node && bySource(node.sources[0]));
   get('node-detail').textContent = node?.detail || '';
@@ -160,6 +199,7 @@ function select(next, excerpt) {
   if (node) {
     get('edit').elements.label.value = node.label;
     get('edit').elements.kind.value = node.kind;
+    get('edit').elements.detail.value = node.detail || '';
     options(get('edge').elements.target, paper.nodes.filter(item => item !== node).map(item => [item.id, item.label]));
     get('edge').querySelector('button').disabled = paper.nodes.length < 2;
   }
@@ -173,7 +213,9 @@ function select(next, excerpt) {
 }
 function showTable(excerpt) {
   const container = get('table-evidence');
-  container.hidden = !excerpt?.rows;
+  container.hidden = get('table-lookup-panel').hidden = !excerpt?.rows;
+  get('table-lookup').reset();
+  get('table-lookup-result').textContent = '';
   container.replaceChildren();
   if (!excerpt?.rows) return;
   const table = document.createElement('table');
@@ -195,6 +237,8 @@ function showTable(excerpt) {
         showPage(excerpt.page);
       });
       pick.setAttribute('aria-pressed', 'false');
+      pick.dataset.row = rowNumber;
+      pick.dataset.column = colNumber;
       picks.push(pick);
       row.insertCell().append(pick);
     });
@@ -254,6 +298,19 @@ function render(next, selection, excerpt) {
     (selectedSource && paper.nodes.find(item => item.sources.includes(selectedSource.id)));
   select(active || (!selectedSource ? paper.nodes[0] : undefined), selectedSource);
 }
+form('table-lookup', async fields => {
+  const selected = source;
+  try {
+    const result = await api('table-lookup', {...fields, paper: paper.id, source: selected.id});
+    if (source !== selected) return;
+    const match = get('table-evidence').querySelector('button[data-row="' + result.row +
+      '"][data-column="' + result.column + '"]');
+    if (match.getAttribute('aria-pressed') !== 'true') match.click();
+    get('table-lookup-result').textContent = result.row_label + ' × ' + result.column_label + ' = ' + result.text;
+  } catch (error) {
+    if (source === selected) get('table-lookup-result').textContent = error.message;
+  }
+});
 let libraryItems = [];
 function showLibrary() {
   const query = get('library-filter').value.trim().toLocaleLowerCase();

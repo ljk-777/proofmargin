@@ -61,6 +61,14 @@
             677
           ],
           "page": 4
+        },
+        {
+          "kind": "table_lookup",
+          "table": "Table 1.",
+          "text": "76.2",
+          "row_label": "CLIP",
+          "column_label": "ImageNet",
+          "page": 4
         }
       ]
     },
